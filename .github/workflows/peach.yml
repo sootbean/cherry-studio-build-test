@@ -21,6 +21,7 @@ jobs:
           import fs from 'node:fs'
           import zlib from 'node:zlib'
           const base = 'http://127.0.0.1:48911', real = 'https://peachsim.com'
+          const kept = new Map()
           const log = (...a) => console.log('STORE', new Date().toISOString().slice(11, 19), ...a)
           const body = async (r) => { const c = []; for await (const x of r) c.push(x); return Buffer.concat(c) }
           http.createServer(async (req, res) => {
@@ -28,11 +29,14 @@ jobs:
               const data = await body(req)
               if (req.url === '/api/build/native') {
                 const b = JSON.parse(data)
-                log(b.operation, b.sizeBytes ? (b.sizeBytes / 1e6).toFixed(1) + ' MB packed' : '')
+                const old = kept.get(b.key)
+                log(b.operation, b.sizeBytes ? (b.sizeBytes / 1e6).toFixed(1) + ' MB packed' : old ? 'HIT' : 'miss')
                 res.setHeader('content-type', 'application/json')
-                return res.end(JSON.stringify(b.operation === 'read' ? { download: null } : { upload: { putUrl: base + '/blob', headers: {} } }))
+                return res.end(JSON.stringify(b.operation === 'read' ? { download: old ? { url: base + '/blob/' + b.key, sizeBytes: old.length } : null } : { upload: old ? null : { putUrl: base + '/blob/' + b.key, headers: {} } }))
               }
-              if (req.url === '/blob' && req.method === 'PUT') {
+              if (req.url.startsWith('/blob/') && req.method === 'GET') { const old = kept.get(req.url.slice(6)); log('sent', old.length); res.setHeader('content-length', old.length); return res.end(old) }
+              if (req.url.startsWith('/blob/') && req.method === 'PUT') {
+                kept.set(req.url.slice(6), data)
                 log('stored', data.length, 'bytes, unpacked', zlib.gunzipSync(data).length)
                 return res.end('ok')
               }
