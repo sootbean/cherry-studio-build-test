@@ -13,22 +13,44 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - name: Block the app's analytics host and log resources
+      - name: Block the app's analytics host and keep the stored build inside this job
         run: |
           echo '127.0.0.76 analytics.cherry-ai.com' | sudo tee -a /etc/hosts >/dev/null
-          sudo iptables -I OUTPUT -d 127.0.0.76/32 -j REJECT
-          nproc; free -m | sed -n 2p; df -BM --output=avail / | tail -1
-          cat > "$RUNNER_TEMP/sample.sh" <<'S'
-          while sleep 10; do echo "$(date -u +%T) disk_mb=$(df -BM --output=avail / | tail -1 | tr -d ' M') mem_mb=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo) swap_mb=$(awk '/SwapFree/{print int($2/1024)}' /proc/meminfo)"; done
-          S
-          RUNNER_TRACKING_ID='' nohup bash "$RUNNER_TEMP/sample.sh" > "$RUNNER_TEMP/samples.log" 2>&1 &
+          cat > "$RUNNER_TEMP/store.mjs" <<'JS'
+          import http from 'node:http'
+          import fs from 'node:fs'
+          import zlib from 'node:zlib'
+          const base = 'http://127.0.0.1:48911', real = 'https://peachsim.com'
+          const log = (...a) => console.log('STORE', new Date().toISOString().slice(11, 19), ...a)
+          const body = async (r) => { const c = []; for await (const x of r) c.push(x); return Buffer.concat(c) }
+          http.createServer(async (req, res) => {
+            try {
+              const data = await body(req)
+              if (req.url === '/api/build/native') {
+                const b = JSON.parse(data)
+                log(b.operation, b.sizeBytes ? (b.sizeBytes / 1e6).toFixed(1) + ' MB packed' : '')
+                res.setHeader('content-type', 'application/json')
+                return res.end(JSON.stringify(b.operation === 'read' ? { download: null } : { upload: { putUrl: base + '/blob', headers: {} } }))
+              }
+              if (req.url === '/blob' && req.method === 'PUT') {
+                log('stored', data.length, 'bytes, unpacked', zlib.gunzipSync(data).length)
+                return res.end('ok')
+              }
+              const headers = { ...req.headers }; delete headers.host; delete headers.connection; delete headers['content-length']; delete headers['transfer-encoding']; headers['accept-encoding'] = 'identity'
+              const r = await fetch(real + req.url, { method: req.method, headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : data, redirect: 'manual' })
+              const out = {}; r.headers.forEach((v, k) => { if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(k)) out[k] = v })
+              res.writeHead(r.status, out); res.end(Buffer.from(await r.arrayBuffer()))
+            } catch (e) { log('error', req.url.split('?')[0], String(e)); res.writeHead(502); res.end() }
+          }).listen(48911, '127.0.0.1', () => log('ready'))
+          JS
+          RUNNER_TRACKING_ID='' nohup node "$RUNNER_TEMP/store.mjs" > "$RUNNER_TEMP/store.log" 2>&1 &
+          sleep 3; curl -fsS http://127.0.0.1:48911/api/github/agent/run.sh | grep PEACH_CHROMIUM_SANDBOX
+          echo "RESULT machine $(nproc) cores $(free -m | awk 'NR==2{print $2}') MB, sandbox blocked: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)"
       - uses: sootbean/soot-preview-action@v1
         with:
           mode: build
+          origin: http://127.0.0.1:48911
           start: pnpm dev
-      - name: Report resources
+      - name: Report the store
         if: always()
-        run: |
-          for k in disk_mb mem_mb swap_mb; do echo "RESULT lowest $(grep -oE "$k=[0-9]+" "$RUNNER_TEMP/samples.log" | sort -t= -k2 -n | head -1)"; done
-          awk 'NR%6==1' "$RUNNER_TEMP/samples.log"
-          sudo iptables -nvxL OUTPUT | awk '$3=="REJECT"{print "RESULT analytics packets blocked",$1}'
+        run: cat "$RUNNER_TEMP/store.log"
