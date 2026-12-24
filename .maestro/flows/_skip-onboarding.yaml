@@ -1,0 +1,17 @@
+appId: ${APP_ID}
+name: Shared helper - advance fresh onboarding to chat
+---
+- extendedWaitUntil:
+    visible:
+      id: onboarding-account
+    timeout: 90000
+- extendedWaitUntil:
+    visible:
+      id: onboarding-skip
+    timeout: 30000
+- tapOn:
+    id: onboarding-skip
+- extendedWaitUntil:
+    visible:
+      id: chat-composer
+    timeout: 30000

@@ -1,0 +1,35 @@
+# Navigation
+
+This module owns Expo Router and React Navigation integration shared by the app shell and page
+domains.
+
+## Public Interface
+
+- `NavigationThemeProvider` supplies the app-wide navigation theme.
+- `ContextMenuLink` and `ContextMenuLinkItem` define the shared link-with-context-menu adapter.
+- `useHeaderInset` in `@cherrystudio/ui/layout` consumes router measurements for screen content.
+- `providerSetupHref`, `readProviderSetupReturnTo`, and `useOpenProviderSetup` carry a requesting
+  internal href through provider setup without introducing a global workflow coordinator.
+  These entry points always open regular provider settings. First-use routes opt into their
+  setup presentation explicitly; URL parameters cannot activate it from ordinary settings.
+- `FirstUseGate` owns first-use admission before restoring a chat target. It preserves existing
+  installations and lets skipped/completed users enter chat normally. A new setup records progress
+  through welcome, inline privacy, permissions, notification/background settings, and sign-in
+  inside the dedicated onboarding route. Signing in completes onboarding. A newly switched
+  organization profile inherits the completed preparation and uses organization-owned models.
+  Users who skip sign-in continue to model setup, where a failed local model lookup stays retryable.
+  `useFirstUseEligibility` also lets privacy presentation distinguish a first run from an existing
+  installation. It uses `useLatestAgentSession` to recognize existing conversations, without selecting the chat
+  destination. Background refreshes do not unmount the admitted chat.
+- Chat routes without an explicit target open a draft for the last-used local Agent, stored in
+  the persistent UI cache. The focused, non-preview chat records its Agent for both drafts and
+  existing Sessions. Restoration and the composer share the Agent detail query. An absent saved
+  selection or a missing Agent loads the first available Agent in list order. Other lookup failures
+  remain retryable errors. Remote-device Agents
+  never overwrite this local selection. It never restores a previous Session.
+- `useStackAppearance` in `@cherrystudio/ui/layout` supplies the native header and scene surfaces.
+  The host selects a preset and registers its routes.
+
+## Organization
+
+- `components/` contains app-wide providers and shared link adapters.

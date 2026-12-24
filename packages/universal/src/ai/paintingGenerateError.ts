@@ -1,0 +1,48 @@
+/** Image transport errors raised by the AI runtime provider adapters. */
+export type PaintingGenerateErrorCode =
+  | 'PROVIDER_DISABLED'
+  | 'PROMPT_REQUIRED'
+  | 'TEXT_DESC_REQUIRED'
+  | 'IMAGE_REQUIRED'
+  | 'IMAGE_RETRY_REQUIRED'
+  | 'EDIT_IMAGE_REQUIRED'
+  | 'INPUT_IMAGE_LIMIT_EXCEEDED'
+  | 'MISSING_REQUIRED_FIELDS'
+  | 'IMAGE_HANDLE_REQUIRED'
+  | 'REQ_ERROR_TOKEN'
+  | 'REQ_ERROR_NO_BALANCE'
+  | 'OPERATION_FAILED'
+  | 'GENERATE_FAILED'
+  | 'IMAGE_MIX_FAILED'
+  | 'CUSTOM_SIZE_REQUIRED'
+  | 'CUSTOM_SIZE_RANGE'
+  | 'CUSTOM_SIZE_DIVISIBLE'
+  | 'CUSTOM_SIZE_PIXELS'
+  | 'REMOTE_ERROR';
+
+export interface PaintingGenerateErrorOptions {
+  message?: string;
+  presentation?: 'modal' | 'toast';
+  severity?: 'error' | 'warning';
+}
+
+export class PaintingGenerateError extends Error {
+  code: PaintingGenerateErrorCode;
+  presentation: 'modal' | 'toast';
+  severity: 'error' | 'warning';
+
+  constructor(code: PaintingGenerateErrorCode, options: PaintingGenerateErrorOptions = {}) {
+    super(options.message || code);
+    this.name = 'PaintingGenerateError';
+    this.code = code;
+    this.presentation = options.presentation || 'modal';
+    this.severity = options.severity || 'error';
+  }
+}
+
+export function createPaintingGenerateError(
+  code: PaintingGenerateErrorCode,
+  options?: PaintingGenerateErrorOptions,
+): PaintingGenerateError {
+  return new PaintingGenerateError(code, options);
+}

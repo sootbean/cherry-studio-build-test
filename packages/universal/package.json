@@ -1,0 +1,19 @@
+{
+  "name": "@cherrystudio/universal",
+  "version": "0.0.1-alpha.1",
+  "description": "Mobile contracts and helpers consumed by the AI runtime package",
+  "private": true,
+  "sideEffects": false,
+  "exports": {
+    "./*": {
+      "types": "./src/*.ts",
+      "react-native": "./src/*.ts",
+      "import": "./src/*.ts",
+      "default": "./src/*.ts"
+    }
+  },
+  "dependencies": {
+    "@cherrystudio/provider-registry": "0.11.0",
+    "zod": "4.6.6"
+  }
+}

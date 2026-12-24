@@ -1,0 +1,34 @@
+name: Peach
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+jobs:
+  build:
+    name: Peach build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Block the app's analytics host and log resources
+        run: |
+          echo '127.0.0.76 analytics.cherry-ai.com' | sudo tee -a /etc/hosts >/dev/null
+          sudo iptables -I OUTPUT -d 127.0.0.76/32 -j REJECT
+          nproc; free -m | sed -n 2p; df -BM --output=avail / | tail -1
+          cat > "$RUNNER_TEMP/sample.sh" <<'S'
+          while sleep 10; do echo "$(date -u +%T) disk_mb=$(df -BM --output=avail / | tail -1 | tr -d ' M') mem_mb=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo) swap_mb=$(awk '/SwapFree/{print int($2/1024)}' /proc/meminfo)"; done
+          S
+          RUNNER_TRACKING_ID='' nohup bash "$RUNNER_TEMP/sample.sh" > "$RUNNER_TEMP/samples.log" 2>&1 &
+      - uses: sootbean/soot-preview-action@v1
+        with:
+          mode: build
+          start: pnpm dev
+      - name: Report resources
+        if: always()
+        run: |
+          for k in disk_mb mem_mb swap_mb; do echo "RESULT lowest $(grep -oE "$k=[0-9]+" "$RUNNER_TEMP/samples.log" | sort -t= -k2 -n | head -1)"; done
+          awk 'NR%6==1' "$RUNNER_TEMP/samples.log"
+          sudo iptables -nvxL OUTPUT | awk '$3=="REJECT"{print "RESULT analytics packets blocked",$1}'

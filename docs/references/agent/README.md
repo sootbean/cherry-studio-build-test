@@ -1,0 +1,118 @@
+# Agent Architecture
+
+> Status: the root [`package.json`](../../../package.json) pins `@earendil-works/pi-durable` and
+> the sibling `@earendil-works/*` packages. See
+> [Validation Status](./pi-durable-migration.md#validation-status) for runtime and device acceptance.
+
+For local execution, Cherry Mobile owns Agents, Sessions, capabilities and the frontend protocol,
+and persists the complete conversation transcript in `cherry.db`. Pi owns disposable, resumable
+execution working copies in `pi-agent.db`. The active contract is documented in
+[Pi Durable Migration](./pi-durable-migration.md).
+
+## Boundaries
+
+```text
+Agent Client
+    ↕ Agent Protocol
+Mobile Agent Host → AgentSessionStore → cherry.db (complete transcript)
+    ↕ DurableAgentRuntime contract
+Pi Harness → pi-agent.db (disposable after settlement)
+    ↕ current RuntimeTool callbacks
+Application capability adapters
+```
+
+- **Agent Protocol** is the frontend/backend application contract for Sessions, turns, messages,
+  commands, snapshots, events, approvals, and errors.
+- **Mobile Agent Host** owns Agent lookup, Cherry reservation/settlement, admission policy, attachment
+  resolution, current tool authorization, and live projection. Missing or invalidated Pi copies
+  rebuild from Cherry checkpoint/transcript history before admission.
+- **Durable Agent Runtime** owns upstream admission, observation, execution history, configuration,
+  abort, working-copy retirement and recovery. Portable SQL capabilities are injected; it does not import application
+  rows, Data API, React, Expo, or navigation. Pi types stay private to its implementation.
+- **Pi Runtime** is the only local Runtime implementation. Runtime independence is a dependency
+  boundary, not an implementation-selection feature.
+- **Capability adapters** own built-in device tools, HTTP MCP, web access, image generation, managed
+  files, permissions, credentials, timeouts, and side-effect policy.
+
+The Agent Client never imports the Runtime contract. The Host is the only adapter that depends on
+both sides.
+
+## Desktop conversations
+
+The desktop owns its Agents, Sessions, execution, approvals and persistence. On mobile,
+[conversation source selection](../../../src/frontend/appShell/conversation/createConversationSources.ts)
+opens the desktop through `Backend.remoteAgent`. The
+[remote conversation adapter](../../../src/frontend/appShell/conversation/remote/createRemoteConversationSource.ts)
+presents that source to the same chat and sidebar consumers as local conversations.
+
+See [Remote Access](../remote-access/README.md#ownership) for connection and recovery ownership,
+[Controller migration](./pc-agent-controller.md) for the retired prototype and
+[Agent Protocol](./agent-protocol.md#desktop-design-goals) for broader design goals.
+
+## Current Contract
+
+- Execution target is always `local`; there is no local engine registry or persisted Runtime
+  choice. Desktop conversations use their own source outside the local Runtime.
+- One Session permits at most one active turn and a native follow-up queue; different Sessions may
+  run concurrently. Busy submissions must retain the active model/options/tools configuration.
+- Cherry SQLite is the complete settled local record; Pi preserves unfinished execution until
+  settlement. The retired
+  Assistant/Topic/Message tables and Chat Runtime are not compatibility paths.
+- The Host combines the shared system capability catalog and the current Agent's persisted MCP
+  bindings, subject to model, platform, permission and service gates, into a frozen tool snapshot before each turn. An
+  empty snapshot is ordinary conversation.
+- The Host builds the mobile-owned application prompt for every turn. Fixed Runtime rules define
+  truthful capability use, approval and permission behavior, untrusted-content handling, mobile
+  lifecycle, and result reporting. The Host also injects the App's effective language and requires
+  responses in that language unless the user explicitly requests another one; the user-configured
+  Agent instructions remain a separate role and style section. Capability guidance is included only
+  when its supporting tool is in the frozen snapshot. Runtime adapters do not append separate
+  application policy, but may add guidance for binding-specific mechanics such as Pi's deferred MCP
+  catalog. Bundled plugin guides follow the same turn boundary: only sections supported by the
+  Agent's executable plugin tools enter the prompt, with plugin/revision attribution and no history
+  mutation. Guide workflows remain subordinate to the user's request and Agent instructions.
+- Pi owns the model → tool → result loop. Application adapters retain permission, credential,
+  managed-file, and approval authority.
+- Managed image and bounded text input are resolved by the Host before execution. Arbitrary paths
+  and tool JSON cannot expand the turn's controlled resource ledger.
+- Pi manages context, compaction, and durable task recovery. Cherry checkpoint/transcript readers are
+  used whenever a disposable working copy needs rebuilding.
+- Route unmount removes frontend observation. Ordinary close and OS expiry preserve native work;
+  startup/foreground reconstruct current dependencies before resume. Explicit stop is terminal.
+  Unsafe interrupted tools retain an interruption outcome instead of repeating their effects.
+
+## Current Boundaries
+
+- Mobile Skills support package installation, Agent bindings and progressive instruction loading;
+  script execution and long-term activation-version retention remain out of scope.
+- Office generation, structural reads, bounded patching and preview selections are implemented in
+  source through QuickJS and Pi Durable; validation remains pending. See [Office Tools Design](./office-tools-design.md).
+- Provider coverage and model capability remain explicit; unsupported combinations fail before
+  execution rather than selecting a second conversation runtime.
+
+## Documents
+
+| Document | Source of truth for |
+| --- | --- |
+| [Pi Durable Migration](./pi-durable-migration.md) | Active experimental runtime, history authority, lifecycle, rebuilding, operations, and backup |
+| [Agent Protocol](./agent-protocol.md) | Application values, operations, events, snapshots, errors, and invariants |
+| [Agent Statecharts And Invariants](./statecharts.md) | User-visible Mermaid statecharts, forbidden states, and automated model-checked invariants |
+| [Agent Runtime](./agent-runtime.md) | Historical per-turn contract |
+| [Agent Persistence](./agent-persistence.md) | Authoritative Cherry transcript schema, settlement and deletion |
+| [Agent Tools And Controlled Resources](./agent-tools-and-resources.md) | System capabilities, MCP bindings, approvals, managed files, and artifacts |
+| [Office Tools Design](./office-tools-design.md) | Office generation, inspection/editing, preview selections and QuickJS/Pi Durable integration; acceptance pending |
+| [Built-In MCP Integrations](./built-in-mcp-design.md) | Current GitHub, Amap and Feishu cloud MCP connectors, Feishu browser authorization and the six-platform scope |
+| [Built-In MCP Roadmap](./built-in-mcp-roadmap.md) | Future multi-account, HTTP reuse, direct-API transport and instruction resources. See [Built-In MCP Integrations](./built-in-mcp-design.md) and the [module contract](../../../src/backend/services/builtInMcp/README.md) for current behavior. |
+| [Plugin Expansion Research](./plugin-expansion-research.md) | Official hosted-service availability, Feishu personal authorization, and CLI-to-JavaScript feasibility |
+| [Agent Skills](./agent-skills.md) | Skill packages, bindings, progressive loading and execution limitations |
+
+## Related
+
+- [Backend AI Target Architecture](../ai/target-architecture.md) — approved target structure, seam
+  rules, and migration status for `src/backend/ai`
+- [Architecture Overview](../architecture-overview.md) — dependency direction and layer ownership
+- [Runtime Ownership](../runtime-ownership.md) — Host lifetime, observation, and shutdown
+- [Chat Streaming And Rendering](../chat/streaming-and-rendering.md) — transcript windows, live
+  projection, and rendering
+- [`@cherrystudio/ai-runtime`](../../../packages/ai-runtime/README.md) — portable provider and message
+  helpers; it is not the local Agent Runtime

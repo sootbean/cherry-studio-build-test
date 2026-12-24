@@ -1,0 +1,103 @@
+import { loggerService } from '@logger';
+
+import {
+  createUserContentImageStorage,
+  type UserContentImageStorage,
+  type UserContentImageStorageConfig,
+} from '@/backend/services/file/userContentImageStorage';
+import {
+  AGENT_AVATAR_FILE_PREFIX,
+  AGENT_AVATAR_IMAGE_STORED_NAME_PATTERN,
+  tagAgentAvatarImage,
+} from '@/shared/data/types/agentAvatar';
+
+const logger = loggerService.withContext('AgentAvatarStorage');
+/**
+ * One file per Agent, so the stored name carries the owner: `{agentId}.{uuid}.webp`.
+ * The uuid rotates on every replace because the uri doubles as the image cache
+ * key — reusing the path would keep the previous photo on screen.
+ */
+export const AGENT_AVATAR_IMAGE_CONFIG: UserContentImageStorageConfig = {
+  directoryName: 'agent-avatars',
+  storedNamePattern: AGENT_AVATAR_IMAGE_STORED_NAME_PATTERN,
+};
+
+/** Production instance. Tests inject their own storage into the functions below. */
+export const agentAvatarImages = createUserContentImageStorage(AGENT_AVATAR_IMAGE_CONFIG);
+
+function storedAvatarName(avatar: string): string | undefined {
+  return avatar.startsWith(AGENT_AVATAR_FILE_PREFIX)
+    ? avatar.slice(AGENT_AVATAR_FILE_PREFIX.length)
+    : undefined;
+}
+
+/**
+ * Resolve the column value into an image URI for this device, rebuilding the
+ * absolute path per call. Unlike the user avatar there is no direct-URI escape
+ * hatch. Built-in emoji avatars have no file to resolve.
+ */
+export async function resolveAgentAvatarUri(
+  images: UserContentImageStorage,
+  avatar: null | string,
+): Promise<string | undefined> {
+  const storedName = avatar ? storedAvatarName(avatar) : undefined;
+
+  return storedName ? images.resolve(storedName) : undefined;
+}
+
+/** Best-effort removal of a managed Agent avatar file after permanent deletion or replacement. */
+export async function removeAgentAvatar(
+  images: UserContentImageStorage,
+  avatar: null | string,
+  agentId?: string,
+): Promise<void> {
+  const storedName = avatar ? storedAvatarName(avatar) : undefined;
+  if (!storedName) return;
+  try {
+    await images.remove(storedName);
+  } catch (error) {
+    logger.warn('Failed to delete a removed agent avatar', error as Error, {
+      ...(agentId ? { agentId } : {}),
+      storedName,
+    });
+  }
+}
+
+/**
+ * Create the new managed image before switching the column. A column write
+ * failure compensates the new file, so a failed replace leaves neither an
+ * orphan nor a dangling reference; the previous file is removed only once the
+ * new reference is durable.
+ *
+ * Returns whatever `persistAvatar` returned, which is how a caller gets the
+ * updated record without having to re-read it — and without a nullable local
+ * that only the control flow proves is set.
+ */
+export async function replaceAgentAvatar<TPersisted>(
+  images: UserContentImageStorage,
+  agentId: string,
+  sourceUri: string,
+  previousAvatar: null | string,
+  persistAvatar: (avatar: string) => Promise<TPersisted>,
+): Promise<TPersisted> {
+  const nextName = await images.create(sourceUri, agentId);
+  let persisted: TPersisted;
+
+  try {
+    persisted = await persistAvatar(tagAgentAvatarImage(nextName));
+  } catch (error) {
+    try {
+      await images.remove(nextName);
+    } catch (cleanupError) {
+      logger.error(
+        'Failed to delete a new agent avatar after the column write failed',
+        cleanupError as Error,
+        { agentId, storedName: nextName },
+      );
+    }
+    throw error;
+  }
+
+  await removeAgentAvatar(images, previousAvatar, agentId);
+  return persisted;
+}

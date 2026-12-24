@@ -1,0 +1,36 @@
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { ProfileAvatarImage } from '..';
+
+const mockIdentity = jest.fn((_props: object) => null);
+jest.mock('@cherrystudio/ui/components', () => ({
+  IdentityAvatar: (props: object) => mockIdentity(props),
+}));
+jest.mock('@/frontend/hooks/useAvatar', () => ({ useAvatar: () => 'profile-avatar-source' }));
+
+describe('ProfileAvatar', () => {
+  let renderer: ReactTestRenderer | undefined;
+
+  beforeEach(() => jest.clearAllMocks());
+
+  afterEach(() => {
+    act(() => renderer?.unmount());
+    renderer = undefined;
+  });
+
+  test('renders the stored profile image through CherryUI Avatar', () => {
+    render(<ProfileAvatarImage accessibilityLabel="Profile avatar" size={36} />);
+
+    expect(mockIdentity).toHaveBeenCalledWith({
+      accessibilityLabel: 'Profile avatar',
+      size: 36,
+      source: 'profile-avatar-source',
+    });
+  });
+
+  function render(element: React.ReactElement) {
+    act(() => {
+      renderer = create(element);
+    });
+  }
+});

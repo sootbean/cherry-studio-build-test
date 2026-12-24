@@ -1,0 +1,404 @@
+import type { Api, Message, Model } from '@earendil-works/pi-ai';
+import {
+  AssistantEntry,
+  CompactionEntry,
+  type ContextView,
+  ResetEntry,
+  type EntryDraft,
+  SystemEntry,
+  ToolResultEntry,
+  UserEntry,
+} from '@earendil-works/pi-durable';
+import { fitImages } from '@earendil-works/pi-durable/images/fit';
+
+import { loggerService } from '@/shared/core/logger/LoggerService';
+
+import type { RuntimeImageLimits, RuntimeImageProcessor } from '../durableTypes';
+import type { RuntimeContextCheckpoint, RuntimeJsonValue } from '../types';
+import {
+  EMPTY_PI_USAGE,
+  estimatePiContextUsage,
+  type PiConversationInput,
+  stripRebuiltNestedCodemodeCalls,
+  toPiConversation,
+} from './modelMessages';
+import { parseCheckpointPayload } from './piLegacyCheckpoint';
+
+const DEFAULT_IMAGE_LIMITS: RuntimeImageLimits = {
+  maxWidth: 2000,
+  maxHeight: 2000,
+  maxBytes: 4.5 * 1024 * 1024,
+};
+
+function modelImageLimits(model: Pick<Model<Api>, 'inputLimits'> | undefined): RuntimeImageLimits {
+  const resize = model?.inputLimits?.images?.resize;
+  return {
+    maxWidth: resize?.maxWidth ?? DEFAULT_IMAGE_LIMITS.maxWidth,
+    maxHeight: resize?.maxHeight ?? DEFAULT_IMAGE_LIMITS.maxHeight,
+    maxBytes: resize?.maxBytes ?? DEFAULT_IMAGE_LIMITS.maxBytes,
+  };
+}
+
+/**
+ * Apply Pi's live `fit-images` preprocessing to imported historical tool-result images when
+ * rebuilding a working copy, keeping `createWorkingPiEntries` synchronous for size estimates.
+ */
+export async function fitWorkingPiEntries(
+  entries: EntryDraft[],
+  model: Pick<Model<Api>, 'inputLimits'> | undefined,
+  processor: RuntimeImageProcessor | undefined,
+  signal?: AbortSignal,
+): Promise<EntryDraft[]> {
+  if (!processor) return entries;
+  const limits = modelImageLimits(model);
+  const fittedEntries: EntryDraft[] = [];
+  for (const entry of entries) {
+    signal?.throwIfAborted();
+    if (entry.kind !== ToolResultEntry.kind) {
+      fittedEntries.push(entry);
+      continue;
+    }
+    const message = entry.model?.[0];
+    if (
+      message?.role !== 'toolResult' ||
+      !Array.isArray(message.content) ||
+      !message.content.some((item) => item.type === 'image')
+    ) {
+      fittedEntries.push(entry);
+      continue;
+    }
+    const fitted = await fitImages(message.content, limits, processor);
+    signal?.throwIfAborted();
+    if (fitted.kind === 'unchanged') {
+      fittedEntries.push(entry);
+      continue;
+    }
+    const existingData =
+      entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data)
+        ? (entry.data as Record<string, unknown>)
+        : undefined;
+    const note =
+      fitted.notes.length > 0
+        ? { severity: 'info' as const, code: 'image', message: fitted.notes.join(' ') }
+        : undefined;
+    const content = note
+      ? [
+          ...fitted.content,
+          { type: 'text' as const, text: `<harness>\n[info] ${note.message}\n</harness>` },
+        ]
+      : fitted.content;
+    const data = note
+      ? {
+          ...existingData,
+          diagnostics: [
+            ...(Array.isArray(existingData?.diagnostics) ? existingData.diagnostics : []),
+            note,
+          ],
+        }
+      : entry.data;
+    fittedEntries.push({
+      ...entry,
+      model: [{ ...message, content }],
+      ...(data !== undefined ? { data } : {}),
+    } as EntryDraft);
+  }
+  return fittedEntries;
+}
+
+/**
+ * Rebuild a disposable working copy from Cherry. Importing entries never calls a model or runs a
+ * historical tool. A checkpoint contains the bounded active context at a Cherry turn boundary.
+ */
+export function createWorkingPiEntries(
+  request: PiConversationInput & { contextCheckpoint: RuntimeContextCheckpoint | null },
+  model: Pick<Model<Api>, 'api' | 'id' | 'provider' | 'input'>,
+  options?: { rawMedia?: boolean },
+): EntryDraft[] {
+  const conversation = toPiConversation(request, model, options);
+  const checkpoint = request.contextCheckpoint;
+  const working = readPiContextCheckpoint(checkpoint?.payload);
+  if (working)
+    return [
+      { kind: ResetEntry.kind, head: 'self' },
+      ...stripStaleCheckpointUsage(stripRebuiltNestedCodemodeCalls(working)).map(historyEntry),
+      ...conversation.historyTurns.flatMap((turn) => turn.messages.map(historyEntry)),
+    ];
+  const payload = parseCheckpointPayload(checkpoint?.payload);
+  if (checkpoint && !payload)
+    throw new Error('A trimmed history needs a valid saved context checkpoint.');
+
+  let turns = conversation.historyTurns;
+  if (payload?.resume) {
+    const resume = payload.resume;
+    const index = turns.findIndex((turn) => turn.turnId === resume.turnId);
+    if (index < 0)
+      throw new Error('The legacy summary split point is missing from the retained history.');
+    turns = turns.slice(index);
+    const first = turns[0]!;
+    // An offset measured against a native replay cannot address the normalized projection. Retain
+    // that whole turn; repeating a summarized prefix is preferable to silently losing its tail.
+    const offset =
+      resume.replayKind === undefined && resume.messageOffset <= first.messages.length
+        ? resume.messageOffset
+        : 0;
+    turns = [{ ...first, messages: first.messages.slice(offset) }, ...turns.slice(1)];
+  }
+
+  const rebuiltMessages = payload
+    ? turns.flatMap((turn) => turn.messages)
+    : discardUnderestimatedRebuiltUsage(turns.flatMap((turn) => turn.messages));
+
+  return [
+    ...(payload
+      ? [
+          {
+            kind: CompactionEntry.kind,
+            head: 'self' as const,
+            data: { reason: 'manual' as const },
+            model: [
+              {
+                role: 'user' as const,
+                content: `The earlier conversation was summarized before migration. Continue from this summary and the following original messages.\n\n<conversation-summary>\n${payload.summary}\n</conversation-summary>`,
+                timestamp: 0,
+              },
+            ],
+          },
+        ]
+      : []),
+    ...rebuiltMessages.map(historyEntry),
+  ];
+}
+
+/**
+ * Drop a stored provider `contextTokens` anchor during a full-history rebuild when the rebuilt
+ * prefix before that answer already estimates higher than the stored measurement (which happens
+ * when the measurement came from a compacted working context whose checkpoint was not reused).
+ */
+function discardUnderestimatedRebuiltUsage(messages: readonly Message[]): Message[] {
+  let anchoredIndex = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role === 'assistant' && message.usage.totalTokens > 0) {
+      anchoredIndex = index;
+      break;
+    }
+  }
+  if (anchoredIndex < 0) return messages as Message[];
+  const anchored = messages[anchoredIndex] as Extract<Message, { role: 'assistant' }>;
+  const prefixWithoutUsage = messages
+    .slice(0, anchoredIndex)
+    .map((message) =>
+      message.role === 'assistant' ? { ...message, usage: EMPTY_PI_USAGE } : message,
+    );
+  const estimatedPrefixTokens = estimatePiContextUsage(prefixWithoutUsage).tokens;
+  if (anchored.usage.totalTokens >= estimatedPrefixTokens) return messages as Message[];
+  return messages.map((message, index) =>
+    index === anchoredIndex ? { ...message, usage: EMPTY_PI_USAGE } : message,
+  );
+}
+
+/**
+ * Invalidate pre-compaction assistant usage measurements carried inside a restored checkpoint
+ * whose leading summary message has a newer timestamp than retained messages before compaction.
+ */
+function stripStaleCheckpointUsage(messages: readonly Message[]): Message[] {
+  const headTimestamp = messages[0]?.timestamp;
+  if (typeof headTimestamp !== 'number' || headTimestamp <= 0) return messages as Message[];
+  let changed = false;
+  const result = messages.map((message, index) => {
+    if (
+      index > 0 &&
+      message.role === 'assistant' &&
+      message.usage.totalTokens > 0 &&
+      message.timestamp < headTimestamp
+    ) {
+      changed = true;
+      return { ...message, usage: EMPTY_PI_USAGE };
+    }
+    return message;
+  });
+  return changed ? result : (messages as Message[]);
+}
+
+/**
+ * Export a Pi ContextView as a durable context checkpoint, zeroing pre-compaction assistant usage
+ * measurements (`entry.id < head.id`) so restoring after ResetEntry never re-applies pre-compaction
+ * token counts and triggers redundant re-compaction.
+ */
+export function createPiContextCheckpointFromView(
+  anchorTurnId: string,
+  view: Pick<ContextView, 'head' | 'entries' | 'contributions' | 'messages'>,
+  options?: { promptMode?: 'managed' | 'raw' },
+): RuntimeContextCheckpoint | null {
+  if (!view.head || (!CompactionEntry.is(view.head) && !ResetEntry.is(view.head))) return null;
+  let messages: readonly Message[] = view.messages;
+  if (CompactionEntry.is(view.head)) {
+    const headId = view.head.id;
+    const preCompaction = new Set<Message>();
+    for (let index = 0; index < view.entries.length; index += 1) {
+      if (view.entries[index]!.id >= headId) continue;
+      for (const message of view.contributions[index] ?? []) {
+        if (message.role === 'assistant') preCompaction.add(message);
+      }
+    }
+    if (preCompaction.size > 0) {
+      messages = view.messages.map((message) =>
+        message.role === 'assistant' && preCompaction.has(message)
+          ? { ...message, usage: EMPTY_PI_USAGE }
+          : message,
+      );
+    }
+  }
+  return createPiContextCheckpoint(anchorTurnId, messages, options);
+}
+
+function historyEntry(message: Message): EntryDraft {
+  switch (message.role) {
+    case 'user':
+      return { kind: UserEntry.kind, model: [message] };
+    case 'assistant':
+      return { kind: AssistantEntry.kind, model: [message] };
+    case 'toolResult':
+      return { kind: ToolResultEntry.kind, model: [message], data: { diagnostics: [] } };
+    case 'system':
+      return { kind: SystemEntry.kind, model: [message] };
+  }
+}
+
+const logger = loggerService.withContext('piWorkingHistory');
+const CHECKPOINT_KIND = 'pi-durable-context-v1';
+export const MAX_PI_CONTEXT_CHECKPOINT_BYTES = 1024 * 1024;
+const OMITTED_CHECKPOINT_IMAGE_NOTE = '[Image attachment omitted from saved context checkpoint.]';
+
+function serializeCheckpointMessages(
+  messages: readonly Message[],
+  promptMode?: 'managed' | 'raw',
+): {
+  serialized: string;
+  byteLength: number;
+} {
+  const serialized = JSON.stringify({
+    kind: CHECKPOINT_KIND,
+    ...(promptMode === 'raw' ? { promptMode: 'raw' } : {}),
+    messages,
+  });
+  return {
+    serialized,
+    byteLength: new TextEncoder().encode(serialized).byteLength,
+  };
+}
+
+function stripNonWebDiagnostics(messages: readonly Message[]): Message[] {
+  let changed = false;
+  const result = messages.map((message) => {
+    if (message.role !== 'assistant' || !message.diagnostics?.length) return message;
+    const retained = message.diagnostics.filter((entry) => entry.type === 'cherry.web');
+    if (retained.length === message.diagnostics.length) return message;
+    changed = true;
+    if (retained.length === 0) {
+      const { diagnostics: _diagnostics, ...rest } = message;
+      return rest;
+    }
+    return { ...message, diagnostics: retained };
+  });
+  return changed ? result : (messages as Message[]);
+}
+
+function stripInlineImages(messages: readonly Message[]): Message[] {
+  let changed = false;
+  const result = messages.map((message) => {
+    if (
+      (message.role !== 'user' && message.role !== 'toolResult') ||
+      !Array.isArray(message.content) ||
+      !message.content.some((part) => part.type === 'image')
+    ) {
+      return message;
+    }
+    changed = true;
+    return {
+      ...message,
+      content: message.content.map((part) =>
+        part.type === 'image'
+          ? { type: 'text' as const, text: OMITTED_CHECKPOINT_IMAGE_NOTE }
+          : part,
+      ),
+    } as Message;
+  });
+  return changed ? result : (messages as Message[]);
+}
+
+/**
+ * Use the public, already edited ContextView instead of translating Pi entry IDs into Cherry IDs.
+ * The whole retained context is anchored after this turn, so partial-turn compaction and reset
+ * survive rebuilding without reintroducing an omitted prefix. Fresh configuration owns system text.
+ */
+export function createPiContextCheckpoint(
+  anchorTurnId: string,
+  messages: readonly Message[],
+  options?: { promptMode?: 'managed' | 'raw' },
+): RuntimeContextCheckpoint | null {
+  const promptMode = options?.promptMode;
+  let candidate: Message[] = messages.filter((message) => message.role !== 'system');
+  let encoded = serializeCheckpointMessages(candidate, promptMode);
+  if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
+    candidate = stripNonWebDiagnostics(candidate);
+    encoded = serializeCheckpointMessages(candidate, promptMode);
+  }
+  if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
+    candidate = stripInlineImages(candidate);
+    encoded = serializeCheckpointMessages(candidate, promptMode);
+  }
+  // Never truncate a signed block, individual message, or unsummarized turn; skip safely so the
+  // anchorTurnId contract stays exact and any earlier valid checkpoint remains intact.
+  if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
+    logger.warn('Agent context checkpoint skipped', {
+      operation: 'ai.checkpoint',
+      reasonCode: 'checkpoint_too_large',
+      byteLength: encoded.byteLength,
+      messageCount: candidate.length,
+    });
+    return null;
+  }
+  return { version: 1, anchorTurnId, payload: JSON.parse(encoded.serialized) as RuntimeJsonValue };
+}
+
+/** Checkpoints capture mode-specific user media envelopes and cannot cross managed/raw modes. */
+export function isPiContextCheckpointCompatible(
+  checkpoint: RuntimeContextCheckpoint,
+  promptMode: 'managed' | 'raw',
+): boolean {
+  const payload = checkpoint.payload;
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    !Array.isArray(payload) &&
+    'kind' in payload &&
+    payload.kind === CHECKPOINT_KIND
+  ) {
+    const savedPromptMode = payload.promptMode === 'raw' ? 'raw' : 'managed';
+    return savedPromptMode === promptMode;
+  }
+  // Legacy summary checkpoints were only created in managed modes.
+  return promptMode === 'managed';
+}
+
+function readPiContextCheckpoint(payload: unknown): Message[] | null {
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    !('kind' in payload) ||
+    payload.kind !== CHECKPOINT_KIND
+  )
+    return null;
+  if (!('messages' in payload) || !Array.isArray(payload.messages))
+    throw new Error('The saved Pi context has no messages.');
+  for (const message of payload.messages)
+    if (
+      !message ||
+      typeof message !== 'object' ||
+      !['user', 'assistant', 'toolResult'].includes(message.role) ||
+      !(typeof message.content === 'string' || Array.isArray(message.content))
+    )
+      throw new Error('The saved Pi context contains an invalid message.');
+  return payload.messages as Message[];
+}

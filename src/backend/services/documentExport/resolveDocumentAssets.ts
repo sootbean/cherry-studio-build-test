@@ -1,0 +1,180 @@
+import { fetch } from 'expo/fetch';
+
+import type { DocumentExportIssue, ExportDocument } from '@/shared/contracts/documentExport';
+import {
+  assertValidExportImage,
+  inspectImage,
+  MAX_EXPORT_IMAGE_BYTES,
+} from '@/shared/utils/inspectExportImage';
+import { sha256HexOfText } from '@/shared/utils/sha256';
+
+import { safeExportUrl } from './normalizeDocument';
+
+export { inspectImage, MAX_EXPORT_IMAGE_BYTES };
+const MAX_EMBEDDED_IMAGE_BYTES = 16 * 1024 * 1024;
+const CONCURRENT_READS = 2;
+
+type AssetSource = NonNullable<ExportDocument['assets']>[string];
+export type PreparedAsset = { dataUrl: string };
+export type ReadManagedImage = (id: string, signal: AbortSignal) => Promise<Uint8Array>;
+
+export async function resolveDocumentAssets(
+  sources: ReadonlyMap<string, AssetSource>,
+  cache: Map<string, PreparedAsset>,
+  readManagedImage: ReadManagedImage,
+  signal: AbortSignal,
+): Promise<{ images: Map<string, string>; issues: DocumentExportIssue[] }> {
+  const images = new Map<string, string>();
+  const issues: DocumentExportIssue[] = [];
+  const entries = [...sources];
+  let remaining = MAX_EMBEDDED_IMAGE_BYTES;
+  let cacheBytes = 0;
+  for (const { dataUrl } of cache.values()) cacheBytes += dataUrl.length;
+
+  // A bounded batch keeps source-order admission without accumulating unbudgeted data URLs.
+  for (let offset = 0; offset < entries.length; offset += CONCURRENT_READS) {
+    signal.throwIfAborted();
+    const batch = entries.slice(offset, offset + CONCURRENT_READS);
+    const pending = new Map<string, Promise<PreparedAsset>>();
+    const resolved = await Promise.allSettled(
+      batch.map(async ([, source]) => {
+        const key = imageSourceKey(source);
+        const cached = cache.get(key);
+        if (cached) return { key, asset: cached };
+        let operation = pending.get(key);
+        if (!operation) {
+          operation = prepareImage(source, readManagedImage, signal);
+          pending.set(key, operation);
+        }
+        return { key, asset: await operation };
+      }),
+    );
+    signal.throwIfAborted();
+
+    for (const [index, result] of resolved.entries()) {
+      if (result.status === 'rejected' || result.value.asset.dataUrl.length > remaining) {
+        issues.push(unavailableImage());
+        continue;
+      }
+      const { key, asset } = result.value;
+      const size = asset.dataUrl.length;
+      images.set(batch[index][0], asset.dataUrl);
+      remaining -= size;
+      if (!cache.has(key) && cacheBytes + size <= MAX_EMBEDDED_IMAGE_BYTES) {
+        cache.set(key, asset);
+        cacheBytes += size;
+      }
+    }
+  }
+  signal.throwIfAborted();
+  return { images, issues };
+}
+
+/** Each rendered occurrence adds its own data URL to the document. */
+export function createEmbeddedImageLookup(
+  images: ReadonlyMap<string, string>,
+  issues: DocumentExportIssue[],
+): (key: string) => string | undefined {
+  let remaining = MAX_EMBEDDED_IMAGE_BYTES;
+  return (key) => {
+    const dataUrl = images.get(key);
+    if (!dataUrl) return undefined;
+    if (dataUrl.length > remaining) {
+      issues.push(unavailableImage());
+      return undefined;
+    }
+    remaining -= dataUrl.length;
+    return dataUrl;
+  };
+}
+
+function unavailableImage(): DocumentExportIssue {
+  return { code: 'image-unavailable', label: 'Image' };
+}
+
+function imageSourceKey(source: AssetSource): string {
+  switch (source.kind) {
+    case 'managed-file':
+      return `managed:${source.fileEntryId}`;
+    case 'remote-image':
+      return `remote:${source.url}`;
+    case 'prepared-image': {
+      const { base64 } = source;
+      const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+      if (Math.floor((base64.length * 3) / 4) - padding > MAX_EXPORT_IMAGE_BYTES)
+        throw new Error('Image exceeds the export byte limit');
+      return `prepared:${sha256HexOfText(base64)}`;
+    }
+  }
+}
+
+async function prepareImage(
+  source: AssetSource,
+  readManagedImage: ReadManagedImage,
+  signal: AbortSignal,
+): Promise<PreparedAsset> {
+  const bytes =
+    source.kind === 'managed-file'
+      ? await readManagedImage(source.fileEntryId, signal)
+      : source.kind === 'prepared-image'
+        ? Uint8Array.from(atob(source.base64), (character) => character.charCodeAt(0))
+        : await fetchImage(source.url, signal);
+  signal.throwIfAborted();
+  const { mediaType } = assertValidExportImage(bytes);
+  const base64 = source.kind === 'prepared-image' ? source.base64 : encodeBase64(bytes);
+  return { dataUrl: `data:${mediaType};base64,${base64}` };
+}
+
+async function fetchImage(value: string, signal: AbortSignal): Promise<Uint8Array> {
+  const url = safeExportUrl(value);
+  if (!url?.startsWith('https://') && !url?.startsWith('http://'))
+    throw new Error('Invalid image URL');
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, 15_000);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    signal.throwIfAborted();
+    const response = await fetch(url, {
+      credentials: 'omit',
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error('Image unavailable');
+    if (Number(response.headers?.get('content-length')) > MAX_EXPORT_IMAGE_BYTES)
+      throw new Error('Image exceeds the export byte limit');
+    reader = response.body?.getReader();
+    if (!reader) throw new Error('Image stream unavailable');
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    while (true) {
+      controller.signal.throwIfAborted();
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      length += chunk.value.byteLength;
+      if (length > MAX_EXPORT_IMAGE_BYTES) throw new Error('Image exceeds the export byte limit');
+      chunks.push(chunk.value);
+    }
+    controller.signal.throwIfAborted();
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return bytes;
+  } finally {
+    if (reader) await reader.cancel().catch(() => {});
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+    controller.abort();
+  }
+}
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
