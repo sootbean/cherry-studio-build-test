@@ -1,0 +1,515 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "streamdown/styles.css";
+@import "katex/dist/katex.min.css";
+@import "@xterm/xterm/css/xterm.css";
+
+@source "../../../node_modules/streamdown/dist/*.js";
+@source "../../../node_modules/@streamdown/code/dist/*.js";
+@source "../../../node_modules/@streamdown/math/dist/*.js";
+@source "../../../node_modules/@streamdown/mermaid/dist/*.js";
+@source "../../../node_modules/@streamdown/cjk/dist/*.js";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--app-font-sans, var(--font-plus-jakarta-sans));
+  --font-mono: var(--font-geist-mono);
+  --font-brand: var(--font-fraunces);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@theme {
+  --animate-text-shimmer: text-shimmer 2.5s linear infinite;
+}
+
+/*
+ * Olive palette (hue 120°). Source of truth lives in
+ * `packages/shared/src/theme/tokens.ts`; the imported file is generated.
+ * Run `npm run theme:generate -w packages/shared` after edits.
+ */
+@import "@overtchat/shared/theme.css";
+
+@layer base {
+  :root {
+    --motion-duration-instant: 0ms;
+    --motion-duration-fast: 120ms;
+    --motion-duration-base: 180ms;
+    --motion-duration-slow: 240ms;
+    --motion-duration-deliberate: 320ms;
+    --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --motion-ease-enter: cubic-bezier(0, 0, 0.2, 1);
+    --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+    --motion-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+    --context-warning: oklch(0.56 0.14 75);
+  }
+
+  .dark {
+    --context-warning: oklch(0.76 0.13 75);
+  }
+
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 45%, transparent) transparent;
+    scrollbar-width: thin;
+  }
+  * {
+    scrollbar-color: inherit;
+    scrollbar-width: thin;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+    background-clip: content-box;
+    border: 2px solid transparent;
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+  }
+}
+
+@layer utilities {
+  .motion-colors {
+    transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, box-shadow;
+    transition-duration: var(--motion-duration-fast);
+    transition-timing-function: var(--motion-ease-standard);
+  }
+
+  .motion-opacity {
+    transition-property: opacity;
+    transition-duration: var(--motion-duration-fast);
+    transition-timing-function: var(--motion-ease-standard);
+  }
+
+  .motion-transform {
+    transition-property: transform, translate, scale, rotate;
+    transition-duration: var(--motion-duration-base);
+    transition-timing-function: var(--motion-ease-standard);
+  }
+
+  .motion-width {
+    transition-property: width;
+    transition-duration: var(--motion-duration-base);
+    transition-timing-function: var(--motion-ease-standard);
+  }
+
+  .motion-surface {
+    transition-property: opacity, transform, scale;
+    transition-duration: var(--motion-duration-base);
+    transition-timing-function: var(--motion-ease-standard);
+  }
+
+  .motion-overlay {
+    transition-property: opacity;
+    transition-duration: var(--motion-duration-base);
+    transition-timing-function: var(--motion-ease-standard);
+  }
+
+  .motion-collapse {
+    transition-property: grid-template-rows, opacity;
+    transition-duration: var(--motion-duration-base);
+    transition-timing-function: var(--motion-ease-standard);
+  }
+
+  .motion-disable,
+  .motion-disable * {
+    transition-duration: var(--motion-duration-instant) !important;
+    animation-duration: var(--motion-duration-instant) !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+
+  .motion-skeleton {
+    background-color: color-mix(in oklch, var(--muted) 82%, var(--foreground) 8%);
+  }
+
+  html[data-sidebar-collapsed] [data-desktop-sidebar] {
+    width: 0;
+  }
+
+  html[data-sidebar-collapsed] [data-desktop-sidebar-panel] {
+    translate: -100% 0;
+  }
+
+  /*
+   * Desktop app window chrome (see @overtchat/shared/desktop). The UI draws
+   * under the titlebar: header rows drag the window, their controls stay
+   * clickable, and the leading edge clears the window controls.
+   */
+  html[data-desktop-shell] {
+    overscroll-behavior: none;
+  }
+
+  html[data-desktop-shell] :is([data-titlebar], [data-desktop-sidebar]) :is(a, img) {
+    -webkit-user-drag: none;
+  }
+
+  html[data-desktop-shell] [data-titlebar] {
+    -webkit-app-region: drag;
+    user-select: none;
+  }
+
+  html[data-desktop-shell] [data-titlebar] :is(a, button, input, select, textarea, label, [role="button"], [role="tab"], [role="combobox"], [contenteditable="true"]),
+  html[data-desktop-shell] :is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="presentation"]) {
+    -webkit-app-region: no-drag;
+  }
+
+  /* Windows controls share the existing header; they never add a second row. */
+  html[data-desktop-shell="win32"] main [data-titlebar] {
+    padding-right: calc(var(--desktop-window-controls-width, 0px) + 0.75rem);
+  }
+
+  html[data-desktop-shell="win32"] [data-titlebar-interior] {
+    --desktop-window-controls-width: 0px;
+  }
+
+  .desktop-window-controls {
+    -webkit-app-region: no-drag;
+  }
+
+  html[data-desktop-shell] [data-titlebar-inset] {
+    padding-left: max(0.75rem, var(--desktop-titlebar-inset, 0px));
+  }
+
+  html[data-desktop-shell] main [data-titlebar-leading] {
+    transition: margin-left var(--motion-duration-slow) var(--motion-ease-standard);
+  }
+
+  html[data-desktop-shell][data-sidebar-collapsed] main [data-titlebar-leading] {
+    margin-left: max(0px, calc(var(--desktop-titlebar-inset, 0px) - 1.25rem));
+  }
+
+  @media (max-width: 767px) {
+    html[data-desktop-shell] main [data-titlebar-leading] {
+      margin-left: max(0px, calc(var(--desktop-titlebar-inset, 0px) - 1.25rem));
+    }
+  }
+
+  /* Side panels fill the window below the lg breakpoint. */
+  @media (max-width: 1023px) {
+    html[data-desktop-shell] [data-side-panel-header] {
+      padding-left: max(0.75rem, var(--desktop-titlebar-inset, 0px));
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  * {
+    scrollbar-color: auto;
+  }
+}
+
+/* In-chat find (components/chat/useChatFind.ts). */
+::highlight(chat-find) {
+  background-color: oklch(0.9 0.17 100 / 0.55);
+}
+
+.dark ::highlight(chat-find) {
+  background-color: oklch(0.8 0.15 95 / 0.35);
+}
+
+::highlight(chat-find-active) {
+  background-color: oklch(0.78 0.17 65);
+  color: oklch(0.2 0 0);
+}
+
+@media (forced-colors: active) {
+  ::highlight(chat-find) {
+    background-color: Mark;
+    color: MarkText;
+  }
+
+  ::highlight(chat-find-active) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+
+@keyframes text-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes voice-orb-rotate {
+  to { rotate: 1turn; }
+}
+
+@keyframes voice-orb-breathe {
+  0%, 100% { scale: 1; opacity: 0.42; }
+  50% { scale: 1.045; opacity: 0.72; }
+}
+
+@keyframes voice-orb-drift {
+  0%, 100% { transform: translate3d(-3%, -2%, 0) rotate(-8deg) scale(1.04); }
+  50% { transform: translate3d(4%, 3%, 0) rotate(9deg) scale(1.12); }
+}
+
+@keyframes voice-orb-think {
+  0%, 100% { transform: scaleY(0.35); opacity: 0.36; }
+  50% { transform: scaleY(1); opacity: 0.9; }
+}
+
+.voice-orb {
+  --voice-level: 0;
+  --voice-color: var(--primary);
+  position: relative;
+  display: grid;
+  width: clamp(10rem, min(22vw, 28vh), 14rem);
+  aspect-ratio: 1;
+  place-items: center;
+  isolation: isolate;
+}
+
+.voice-orb--composer {
+  width: 5.5rem;
+  flex: 0 0 auto;
+}
+
+.voice-orb--composer .voice-orb__spectrum {
+  height: 22px;
+  gap: 2px;
+}
+
+.voice-orb--composer .voice-orb__spectrum > span {
+  width: 2px;
+  max-height: 20px;
+}
+
+.voice-orb__ambient,
+.voice-orb__arc,
+.voice-orb__ring,
+.voice-orb__satellite,
+.voice-orb__core {
+  position: absolute;
+  border-radius: 9999px;
+}
+
+.voice-orb__ambient {
+  inset: -20%;
+  z-index: -2;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklab, var(--voice-color) 22%, transparent) 0%,
+    color-mix(in oklab, var(--voice-color) 7%, transparent) 42%,
+    transparent 70%
+  );
+  filter: blur(20px);
+  opacity: calc(0.55 + var(--voice-level) * 0.35);
+  scale: calc(1 + var(--voice-level) * 0.12);
+  transition: opacity 80ms linear, scale 80ms linear, background 320ms ease;
+}
+
+.voice-orb__arc {
+  inset: 2%;
+  z-index: -1;
+  background: conic-gradient(
+    from 35deg,
+    transparent 0 17%,
+    color-mix(in oklab, var(--voice-color) 68%, transparent) 25%,
+    transparent 38% 61%,
+    color-mix(in oklab, var(--voice-color) 35%, transparent) 73%,
+    transparent 84%
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 0);
+  opacity: 0.72;
+  animation: voice-orb-rotate 10s linear infinite;
+}
+
+.voice-orb__ring {
+  border: 1px solid color-mix(in oklab, var(--voice-color) 30%, transparent);
+  transition: border-color 320ms ease, opacity 80ms linear, scale 80ms linear;
+}
+
+.voice-orb__ring--outer {
+  inset: 9%;
+  opacity: calc(0.2 + var(--voice-level) * 0.5);
+  scale: calc(1 + var(--voice-level) * 0.13);
+}
+
+.voice-orb__ring--inner {
+  inset: 17%;
+  border-color: color-mix(in oklab, var(--voice-color) 48%, transparent);
+  opacity: calc(0.38 + var(--voice-level) * 0.42);
+  scale: calc(1 + var(--voice-level) * 0.07);
+  animation: voice-orb-breathe 2.8s ease-in-out infinite;
+}
+
+.voice-orb__satellite {
+  inset: 7%;
+  animation: voice-orb-rotate 10s linear infinite;
+}
+
+.voice-orb__satellite::before {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--voice-color) 75%, white);
+  box-shadow: 0 0 12px color-mix(in oklab, var(--voice-color) 75%, transparent);
+  content: "";
+}
+
+.voice-orb__core {
+  inset: 22%;
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  border: 1px solid color-mix(in oklab, var(--voice-color) 42%, transparent);
+  background:
+    radial-gradient(circle at 32% 24%, color-mix(in oklab, var(--voice-color) 42%, white), transparent 34%),
+    radial-gradient(circle at 72% 78%, color-mix(in oklab, var(--voice-color) 62%, black), transparent 48%),
+    color-mix(in oklab, var(--voice-color) 76%, var(--background));
+  box-shadow:
+    0 22px 55px color-mix(in oklab, var(--voice-color) 18%, transparent),
+    inset 0 1px 0 color-mix(in oklab, white 35%, transparent),
+    inset 0 -18px 30px color-mix(in oklab, black 16%, transparent);
+  scale: calc(1 + var(--voice-level) * 0.08);
+  transition: scale 80ms linear, background 320ms ease, border-color 320ms ease;
+}
+
+.voice-orb__surface {
+  position: absolute;
+  inset: -25%;
+  border-radius: 42%;
+  background:
+    radial-gradient(circle at 28% 35%, color-mix(in oklab, white 22%, transparent), transparent 30%),
+    radial-gradient(circle at 68% 60%, color-mix(in oklab, var(--voice-color) 55%, transparent), transparent 36%);
+  filter: blur(9px);
+  opacity: 0.9;
+  animation: voice-orb-drift 6s ease-in-out infinite;
+}
+
+.voice-orb__spectrum {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 44px;
+  align-items: center;
+  gap: 4px;
+}
+
+.voice-orb__spectrum > span {
+  width: 3px;
+  min-height: 5px;
+  max-height: 43px;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--primary-foreground) 88%, transparent);
+  box-shadow: 0 0 8px color-mix(in oklab, var(--primary-foreground) 24%, transparent);
+  transition: height 80ms linear, opacity 180ms ease;
+}
+
+.voice-orb[data-status="thinking"] .voice-orb__arc,
+.voice-orb[data-status="connecting"] .voice-orb__arc {
+  animation-duration: 2.4s;
+}
+
+.voice-orb[data-status="thinking"] .voice-orb__spectrum > span,
+.voice-orb[data-status="connecting"] .voice-orb__spectrum > span {
+  height: 22px !important;
+  transform-origin: center;
+  animation: voice-orb-think 1.15s ease-in-out infinite;
+}
+
+.voice-orb[data-status="listening"] .voice-orb__ring--outer {
+  animation: voice-orb-breathe 3.2s ease-in-out infinite;
+}
+
+.voice-orb[data-muted] {
+  filter: saturate(0.35);
+  opacity: 0.72;
+}
+
+.voice-orb[data-status="error"] .voice-orb__arc,
+.voice-orb[data-status="error"] .voice-orb__ring,
+.voice-orb[data-status="closed"] .voice-orb__arc,
+.voice-orb[data-status="closed"] .voice-orb__ring {
+  animation: none;
+}
+
+.animate-text-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--muted-foreground) 0%,
+    var(--muted-foreground) 40%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 60%,
+    var(--muted-foreground) 100%
+  );
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: var(--motion-duration-instant) !important;
+    animation-duration: var(--motion-duration-instant) !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .animate-text-shimmer {
+    background-image: none;
+    color: currentColor;
+  }
+
+}

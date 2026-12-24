@@ -1,0 +1,540 @@
+"use client";
+
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Menu } from "@base-ui/react/menu";
+import {
+  Activity,
+  Check,
+  ChevronRight,
+  ListFilter,
+  GripVertical,
+  FolderPlus,
+  Library,
+  MoreHorizontal,
+  PanelLeft,
+  Pencil,
+  RefreshCw,
+  Search,
+} from "lucide-react";
+import type { AgentProviderId } from "@overtchat/agent-bridge";
+import { agentProviderMetadata } from "@overtchat/agent-bridge";
+import { SidebarChatList, SidebarItem } from "@/components/SidebarChatList";
+import {
+  SidebarProjects,
+  CreateProjectDialog,
+} from "@/components/SidebarProjects";
+import { SidebarAgentWorkspaces } from "@/components/SidebarAgentWorkspaces";
+import { useSidebar } from "@/components/sidebar-context";
+import { useActiveChatIds, useChats } from "@/lib/queries/chats";
+import { usePublicCapabilities } from "@/lib/queries/capabilities";
+import { useProjects } from "@/lib/queries/projects";
+import {
+  useAgentConnectionSessionDirectory,
+  useAgentConnections,
+  useRefreshAllAgentWorkspaces,
+} from "@/lib/queries/agentConnections";
+import { LinkPendingIndicator } from "@/components/ui/link-pending-indicator";
+import { toast } from "@/components/ui/toast";
+import { motionClasses } from "@/lib/motion";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+
+export function SidebarClient({ isAdmin }: { isAdmin: boolean }) {
+  const { closeMobile, closeSidebar, openPalette, pinFocusRef } = useSidebar();
+  const [creatingProject, setCreatingProject] = useState(false);
+  const router = useRouter();
+  const pathname = useLocation({ select: (location) => location.pathname });
+
+  const { data: capabilities } = usePublicCapabilities();
+  const pinningSupported = capabilities?.capabilities.chatPinning === true;
+  const { data: chats = [] } = useChats();
+  const { data: activeChatIds = [] } = useActiveChatIds();
+  const { data: projects = [] } = useProjects();
+  const activeChats = useMemo(() => new Set(activeChatIds), [activeChatIds]);
+
+  // Run after React commits the refetched lists, when the destination row exists.
+  useLayoutEffect(() => {
+    const request = pinFocusRef.current;
+    if (!request) return;
+    const chat = chats.find((item) => item.id === request.id);
+    if (chat ? chat.pinned !== request.pinned : request.pinned) return;
+    pinFocusRef.current = null;
+    if (!request.fromMenu && request.row.isConnected) return;
+    const focused = document.activeElement;
+    if (
+      focused !== document.body && focused !== request.focusedElement &&
+      !request.row.contains(focused)
+    ) return;
+    const target = request.sidebar.querySelector<HTMLAnchorElement>(
+      `[data-chat-id="${CSS.escape(request.id)}"] a`,
+    );
+    (target ?? request.sidebar.querySelector<HTMLButtonElement>(
+      'button[aria-label="Search chats"]',
+    ))?.focus();
+  }, [chats, pinFocusRef]);
+
+  const projectOptions = useMemo(
+    () => projects.map((p) => ({ id: p.id, name: p.name })),
+    [projects],
+  );
+
+  const unprojected = useMemo(
+    () =>
+      chats
+        .filter((c) => c.projectId == null && !c.pinned)
+        .map((c) => ({
+          id: c.id,
+          title: c.title,
+          pinned: c.pinned,
+          kind: c.kind,
+          updatedAt: c.updatedAt,
+        })),
+    [chats],
+  );
+
+  const projectsWithChats = useMemo(() => {
+    const byProject = new Map<
+      string,
+      { id: string; title: string | null; kind: "text" | "voice"; pinned?: boolean }[]
+    >();
+    for (const c of chats) {
+      if (!c.projectId) continue;
+      const list = byProject.get(c.projectId) ?? [];
+      list.push({ id: c.id, title: c.title, kind: c.kind, pinned: c.pinned });
+      byProject.set(c.projectId, list);
+    }
+    return projectOptions.map((p) => ({
+      ...p,
+      chats: byProject.get(p.id) ?? [],
+    }));
+  }, [chats, projectOptions]);
+
+  return (
+    <>
+      <div data-titlebar data-titlebar-inset className="flex h-12 shrink-0 items-center justify-between px-3">
+        <span className="font-brand text-sm font-semibold tracking-tight">overtchat</span>
+        <button
+          type="button"
+          onClick={closeSidebar}
+          aria-label="Collapse sidebar"
+          className="rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground max-md:p-2.5"
+        >
+          <PanelLeft className="size-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-2 pb-2">
+        <nav className="flex flex-col gap-0.5 py-1">
+          <Link
+            to="/"
+            onClick={(e) => {
+              closeMobile();
+              if (pathname === "/") {
+                // Reloading `/` starts a new draft and keeps its project.
+                e.preventDefault();
+                void router.invalidate();
+              }
+            }}
+            className="group flex items-center gap-2 rounded-md px-2 py-1.5 text-sm motion-colors hover:bg-sidebar-accent"
+          >
+            <Pencil className="size-4 shrink-0 text-muted-foreground" />
+            <span className="flex-1">New chat</span>
+            <Shortcut keys={["Ctrl", "Shift", "O"]} />
+            <LinkPendingIndicator to="/" />
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              closeMobile();
+              openPalette();
+            }}
+            className="group flex items-center gap-2 rounded-md px-2 py-1.5 text-sm motion-colors hover:bg-sidebar-accent"
+          >
+            <Search className="size-4 shrink-0 text-muted-foreground" />
+            <span className="flex-1 text-left">Search chats</span>
+            <Shortcut keys={["Ctrl", "K"]} />
+          </button>
+          <Link
+            to="/library"
+            onClick={closeMobile}
+            aria-current={pathname === "/library" ? "page" : undefined}
+            className={cn(
+              "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm motion-colors hover:bg-sidebar-accent",
+              pathname === "/library" && "bg-sidebar-accent",
+            )}
+          >
+            <Library className="size-4 shrink-0 text-muted-foreground" />
+            <span className="flex-1">Library</span>
+            <LinkPendingIndicator to="/library" />
+          </Link>
+          <Link
+            to="/activity"
+            onClick={closeMobile}
+            className={cn(
+              "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm motion-colors hover:bg-sidebar-accent",
+              pathname.startsWith("/activity") && "bg-sidebar-accent",
+            )}
+          >
+            <Activity className="size-4 shrink-0 text-muted-foreground" />
+            <span className="flex-1">Activity</span>
+            <LinkPendingIndicator to="/activity" />
+          </Link>
+        </nav>
+
+        {chats.some((chat) => chat.pinned) && (
+          <section aria-label="Pinned chats">
+            <SectionLabel>Pinned</SectionLabel>
+            <ul className="flex flex-col gap-0.5">
+              {chats.filter((chat) => chat.pinned).map((chat) => (
+                <SidebarItem
+                  key={chat.id}
+                  chat={chat}
+                  projects={projectOptions}
+                  currentProjectId={chat.projectId}
+                  generating={activeChats.has(chat.id)}
+                  pinningSupported={pinningSupported}
+                />
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <SectionLabel>Projects</SectionLabel>
+        <SidebarProjects
+          projects={projectsWithChats}
+          activeChatIds={activeChats}
+          pinningSupported={pinningSupported}
+        />
+        <button
+          type="button"
+          onClick={() => setCreatingProject(true)}
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground motion-colors hover:bg-sidebar-accent hover:text-foreground"
+        >
+          <FolderPlus className="size-4 shrink-0" />
+          <span>New project</span>
+        </button>
+
+        {isAdmin && <AdminAgentWorkspaces />}
+
+        <SidebarChatList
+          chats={unprojected}
+          emptyMessage={chats.length > 0 ? "No recent chats" : "No chats yet"}
+          projects={projectOptions}
+          activeChatIds={activeChats}
+          pinningSupported={pinningSupported}
+        />
+      </div>
+
+      <CreateProjectDialog
+        open={creatingProject}
+        onClose={() => setCreatingProject(false)}
+      />
+    </>
+  );
+}
+
+function AdminAgentWorkspaces() {
+  const { data: connections = [], isPending } = useAgentConnections();
+  const refresh = useRefreshAllAgentWorkspaces();
+  const [organizing, setOrganizing] = useState(false);
+  const doneRef = useRef<HTMLButtonElement>(null);
+  const optionsRef = useRef<HTMLButtonElement>(null);
+  const previousOrganizing = useRef(organizing);
+  useEffect(() => {
+    if (previousOrganizing.current === organizing) return;
+    previousOrganizing.current = organizing;
+    (organizing ? doneRef : optionsRef).current?.focus();
+  }, [organizing]);
+  useAgentConnectionSessionDirectory(connections);
+  const { closeMobile, drawerRef } = useSidebar();
+  const [providerFilter, setProviderFilter] = useState<AgentProviderId | null>(
+    null,
+  );
+  const hasWorkspaces = connections.some(
+    (connection) => connection.workspaces.length > 0,
+  );
+  const providers = useMemo(
+    () =>
+      [
+        ...new Set(
+          connections
+            .filter((connection) => connection.workspaces.length > 0)
+            .map((connection) => connection.provider),
+        ),
+      ].sort(),
+    [connections],
+  );
+  const activeProviderFilter =
+    providerFilter && providers.includes(providerFilter)
+      ? providerFilter
+      : null;
+
+  if (!hasWorkspaces) {
+    return (
+      <>
+        <SectionLabel>Agent workspaces</SectionLabel>
+        {isPending ? (
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">
+            Loading workspaces…
+          </p>
+        ) : (
+          <>
+            <p className="px-2 py-1 text-xs text-muted-foreground">
+              Connect a folder to start an agent chat.
+            </p>
+            <Link
+              to="/settings/connections"
+              search={{ add: "1" }}
+              onClick={closeMobile}
+              className="flex min-h-8 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground motion-colors hover:bg-sidebar-accent hover:text-foreground max-md:min-h-11"
+            >
+              <FolderPlus aria-hidden="true" className="size-4 shrink-0" />
+              <span>Add workspace</span>
+            </Link>
+          </>
+        )}
+      </>
+    );
+  }
+
+  async function refreshAllChats() {
+    try {
+      const result = await refresh.mutateAsync();
+      const synced = result.created + result.refreshed;
+      if (synced === 0) {
+        toast.error({
+          title: "Chats could not be refreshed",
+          description: result.failures[0]?.message,
+        });
+      } else if (result.failures.length > 0) {
+        toast.warning({
+          title: "Chats refreshed with some errors",
+          description: `${synced} agent workspace${synced === 1 ? "" : "s"} synced; ${result.failures.length} failed.`,
+        });
+      } else {
+        toast.success({
+          title: "Chats refreshed",
+          description: `${synced} agent workspace${synced === 1 ? "" : "s"} synced.`,
+        });
+      }
+    } catch (error) {
+      toast.error({
+        title: "Chats could not be refreshed",
+        description:
+          error instanceof Error ? error.message : "Refresh failed.",
+      });
+    }
+  }
+
+  return (
+    <>
+      <SectionLabel
+        action={
+          organizing ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-xs normal-case tracking-normal"
+              ref={doneRef}
+              onClick={() => setOrganizing(false)}
+            >
+              Done
+            </Button>
+          ) : (
+            <span className="flex items-center gap-0.5">
+              <Menu.Root>
+                <Menu.Trigger
+                  ref={optionsRef}
+                  aria-label={
+                    activeProviderFilter
+                      ? `Agent workspace options, filtered by ${agentProviderMetadata(activeProviderFilter).label}`
+                      : "Agent workspace options"
+                  }
+                  title={
+                    activeProviderFilter
+                      ? `Workspace options · Filtered by ${agentProviderMetadata(activeProviderFilter).label}`
+                      : "Workspace options"
+                  }
+                  className={cn(
+                    "relative flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground motion-colors hover:bg-sidebar-accent hover:text-foreground",
+                    activeProviderFilter && "bg-sidebar-accent text-foreground",
+                  )}
+                >
+                  <MoreHorizontal aria-hidden="true" className="size-3.5" />
+                  {activeProviderFilter && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
+                    />
+                  )}
+                </Menu.Trigger>
+                <Menu.Portal container={drawerRef}>
+                  <Menu.Positioner side="bottom" align="end" sideOffset={6}>
+                    <Menu.Popup
+                      className={cn(
+                        "z-50 w-48 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-md outline-none",
+                        motionClasses.popup,
+                      )}
+                    >
+                      <Menu.Item
+                        render={
+                          <Link
+                            to="/settings/connections"
+                            search={{ add: "1" }}
+                            onClick={closeMobile}
+                          />
+                        }
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none motion-colors data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
+                      >
+                        <FolderPlus className="size-3.5 text-muted-foreground" />
+                        <span>Add workspace…</span>
+                      </Menu.Item>
+                      <Menu.Item
+                        onClick={() => setOrganizing(true)}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none motion-colors data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
+                      >
+                        <GripVertical className="size-3.5 text-muted-foreground" />
+                        <span>Organize workspaces</span>
+                      </Menu.Item>
+                      {providers.length > 1 && (
+                        <Menu.SubmenuRoot>
+                          <Menu.SubmenuTrigger className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none motion-colors data-[highlighted]:bg-accent data-[popup-open]:bg-accent">
+                            <ListFilter className="size-3.5 text-muted-foreground" />
+                            <span>Filter chats</span>
+                            <ChevronRight className="ml-auto size-3.5 text-muted-foreground" />
+                          </Menu.SubmenuTrigger>
+                          <Menu.Portal container={drawerRef}>
+                            <Menu.Positioner
+                              side="right"
+                              align="start"
+                              sideOffset={6}
+                            >
+                              <Menu.Popup
+                                className={cn(
+                                  "z-50 w-48 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-md outline-none",
+                                  motionClasses.popup,
+                                )}
+                              >
+                                <Menu.RadioGroup
+                                  value={activeProviderFilter ?? "all"}
+                                  onValueChange={(value) =>
+                                    setProviderFilter(
+                                      value === "all"
+                                        ? null
+                                        : (value as AgentProviderId),
+                                    )
+                                  }
+                                >
+                                  <ProviderFilterMenuItem
+                                    value="all"
+                                    label="All agents"
+                                  />
+                                  {providers.map((provider) => (
+                                    <ProviderFilterMenuItem
+                                      key={provider}
+                                      value={provider}
+                                      label={
+                                        agentProviderMetadata(provider).label
+                                      }
+                                    />
+                                  ))}
+                                </Menu.RadioGroup>
+                              </Menu.Popup>
+                            </Menu.Positioner>
+                          </Menu.Portal>
+                        </Menu.SubmenuRoot>
+                      )}
+                      <Menu.Separator className="mx-1 my-1 h-px bg-border" />
+                      <Menu.Item
+                        disabled={refresh.isPending}
+                        onClick={() => void refreshAllChats()}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none motion-colors data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
+                      >
+                        <RefreshCw
+                          className={cn(
+                            "size-3.5 shrink-0 text-muted-foreground",
+                            refresh.isPending &&
+                              "animate-spin motion-reduce:animate-none",
+                          )}
+                        />
+                        <span>Refresh all chats</span>
+                      </Menu.Item>
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>
+            </span>
+          )
+        }
+      >
+        Agent workspaces
+      </SectionLabel>
+      <SidebarAgentWorkspaces
+        connections={connections}
+        providerFilter={activeProviderFilter}
+        organizing={organizing}
+      />
+    </>
+  );
+}
+
+function ProviderFilterMenuItem({
+  value,
+  label,
+}: {
+  value: string;
+  label: string;
+}) {
+  return (
+    <Menu.RadioItem
+      value={value}
+      closeOnClick
+      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none motion-colors data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
+    >
+      <span>{label}</span>
+      <span className="ml-auto flex size-4 items-center justify-center">
+        <Menu.RadioItemIndicator>
+          <Check className="size-3.5" />
+        </Menu.RadioItemIndicator>
+      </span>
+    </Menu.RadioItem>
+  );
+}
+
+function SectionLabel({
+  children,
+  badge,
+  action,
+}: {
+  children: React.ReactNode;
+  badge?: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="mt-4 mb-1 flex min-h-6 items-center gap-2 px-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          {children}
+        </span>
+        {badge}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function Shortcut({ keys }: { keys: string[] }) {
+  return (
+    <span className="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground opacity-0 motion-opacity group-hover:opacity-100">
+      {keys.map((k) => (
+        <kbd
+          key={k}
+          className="rounded border border-sidebar-border bg-sidebar-accent/50 px-1 py-px font-sans leading-none"
+        >
+          {k}
+        </kbd>
+      ))}
+    </span>
+  );
+}

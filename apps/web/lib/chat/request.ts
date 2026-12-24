@@ -1,0 +1,255 @@
+import { safeValidateUIMessages, type UIMessage } from "ai";
+import {
+  REASONING_EFFORTS,
+  readOpenUIAction,
+  type OpenUIAction,
+  IMAGE_SIZES, IMAGE_QUALITIES, type ImageGenerationOptions,
+  type ChatReasoningLevel,
+  type ChatRequestAction,
+} from "@overtchat/shared";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+
+const ChatRequestActionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("submit") }),
+  z.object({ type: z.literal("compact") }),
+  z.object({
+    type: z.literal("continue"),
+    targetAssistantMessageId: z.string().trim().min(1),
+  }),
+  z.object({
+    type: z.literal("edit"),
+    targetUserMessageId: z.string().trim().min(1),
+  }),
+  z.object({
+    type: z.literal("regenerate"),
+    targetAssistantMessageId: z.string().trim().min(1),
+  }),
+  z.object({
+    type: z.literal("retry"),
+    userMessageId: z.string().trim().min(1),
+  }),
+]);
+
+const ChatRequestEnvelopeSchema = z.object({
+  messages: z.unknown(),
+  modelConfigId: z.string().trim().min(1, "Missing modelConfigId"),
+  chatId: z.string().trim().min(1, "Missing chatId"),
+  // Optional for wire compatibility with released clients. Current clients
+  // mint one UUID per user intent so a repeated POST can attach to the same
+  // generation instead of starting a second model call.
+  clientRequestId: z.string().trim().min(1).max(200).optional(),
+  webSearchEnabled: z.boolean().optional().default(true),
+  forceSearch: z.boolean().optional(),
+  openuiSupported: z.boolean().optional().default(false),
+  openuiEnabled: z.boolean().optional().default(false),
+  openuiAction: z.unknown().optional(),
+  forceOpenUI: z.boolean().optional(),
+  documentsSupported: z.boolean().optional().default(false),
+  codeExecutionSupported: z.boolean().optional().default(false),
+  imageGeneration: z.object({
+    size: z.enum(IMAGE_SIZES).default("auto"),
+    quality: z.enum(IMAGE_QUALITIES).default("auto"),
+  }).optional(),
+  // Accepted during the mobile rollout. `true` maps cleanly to the new
+  // one-message action; `false` now means the normal automatic policy.
+  searchEnabled: z.boolean().optional(),
+  timeZone: z.string().trim().min(1).max(100).optional(),
+  projectId: z.string().nullable().optional(),
+  action: ChatRequestActionSchema.optional(),
+  reasoningLevel: z
+    .enum(["default", "off", "on", ...REASONING_EFFORTS])
+    .optional()
+    .default("default"),
+  // Kept as a wire-compatibility input for already-open web clients and
+  // released mobile clients. New clients send `action` explicitly.
+  trigger: z
+    .enum(["submit-message", "regenerate-message"])
+    .optional()
+    .default("submit-message"),
+  messageId: z.string().optional(),
+  temporary: z.boolean().optional().default(false),
+  responseStyle: z.enum(["text", "voice"]).optional().default("text"),
+});
+
+export interface ParsedChatRequest {
+  messages: UIMessage[];
+  modelConfigId: string;
+  chatId: string;
+  clientRequestId: string;
+  webSearchEnabled: boolean;
+  forceSearch: boolean;
+  openuiSupported?: boolean;
+  openuiEnabled?: boolean;
+  openuiAction?: OpenUIAction;
+  forceOpenUI?: boolean;
+  documentsSupported?: boolean;
+  codeExecutionSupported?: boolean;
+  imageGeneration?: ImageGenerationOptions;
+  timeZone?: string;
+  projectId?: string | null;
+  action: ChatRequestAction;
+  reasoningLevel: ChatReasoningLevel;
+  temporary: boolean;
+  responseStyle?: "text" | "voice";
+}
+
+export class ChatRequestError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "ChatRequestError";
+    this.status = status;
+  }
+}
+
+export function chatRequestFingerprint({
+  messages,
+  modelConfigId,
+  chatId,
+  webSearchEnabled,
+  forceSearch,
+  openuiSupported = false,
+  openuiEnabled = false,
+  openuiAction,
+  forceOpenUI = false,
+  documentsSupported = false,
+  codeExecutionSupported = false,
+  imageGeneration,
+  timeZone,
+  projectId,
+  action,
+  reasoningLevel,
+  temporary,
+  responseStyle = "text",
+}: ParsedChatRequest): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        messages,
+        modelConfigId,
+        chatId,
+        webSearchEnabled,
+        forceSearch,
+        openuiSupported,
+        openuiEnabled,
+        openuiAction,
+        forceOpenUI,
+        documentsSupported,
+        codeExecutionSupported,
+        imageGeneration,
+        timeZone: timeZone ?? null,
+        projectId: projectId ?? null,
+        action,
+        reasoningLevel,
+        temporary,
+        responseStyle,
+      }),
+    )
+    .digest("hex");
+}
+
+export async function parseChatRequest(
+  req: Request,
+): Promise<ParsedChatRequest> {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    throw new ChatRequestError("Invalid JSON body");
+  }
+
+  const envelope = ChatRequestEnvelopeSchema.safeParse(body);
+  if (!envelope.success) {
+    throw new ChatRequestError(
+      envelope.error.issues[0]?.message ?? "Invalid chat request",
+    );
+  }
+
+  const validated = await safeValidateUIMessages({
+    messages: envelope.data.messages,
+  });
+  if (!validated.success) {
+    throw new ChatRequestError("Invalid chat messages");
+  }
+  if (validated.data.length === 0) {
+    throw new ChatRequestError("No messages");
+  }
+
+  const last = validated.data[validated.data.length - 1];
+  if (
+    last.role !== "user" &&
+    envelope.data.action?.type !== "compact" &&
+    envelope.data.action?.type !== "continue"
+  ) {
+    throw new ChatRequestError("The final message must be a user message");
+  }
+
+  const action =
+    envelope.data.action ??
+    legacyChatRequestAction({
+      trigger: envelope.data.trigger,
+      messageId: envelope.data.messageId,
+      userMessageId: last.id,
+    });
+  if (
+    action.type === "continue" &&
+    (last.role !== "assistant" || action.targetAssistantMessageId !== last.id)
+  ) {
+    throw new ChatRequestError("Chat action does not match the assistant message");
+  }
+  if (
+    (action.type === "edit" && action.targetUserMessageId !== last.id) ||
+    (action.type === "retry" && action.userMessageId !== last.id)
+  ) {
+    throw new ChatRequestError("Chat action does not match the user message");
+  }
+
+  const openuiAction = readOpenUIAction(envelope.data.openuiAction);
+  if (envelope.data.openuiAction !== undefined && (!openuiAction || action.type !== "submit" || !envelope.data.openuiSupported)) {
+    throw new ChatRequestError("Invalid interactive UI action");
+  }
+  const { searchEnabled } = envelope.data;
+  const forceSearch = envelope.data.forceSearch ?? searchEnabled ?? false;
+  return {
+    messages: validated.data,
+    modelConfigId: envelope.data.modelConfigId,
+    chatId: envelope.data.chatId,
+    clientRequestId: envelope.data.clientRequestId ?? crypto.randomUUID(),
+    webSearchEnabled: envelope.data.webSearchEnabled,
+    forceSearch: envelope.data.webSearchEnabled && forceSearch,
+    openuiSupported: envelope.data.openuiSupported,
+    openuiEnabled: envelope.data.openuiSupported && envelope.data.openuiEnabled,
+    openuiAction,
+    forceOpenUI: envelope.data.openuiSupported && Boolean(envelope.data.forceOpenUI),
+    documentsSupported: envelope.data.documentsSupported,
+    codeExecutionSupported: envelope.data.codeExecutionSupported,
+    imageGeneration: envelope.data.imageGeneration,
+    timeZone: envelope.data.timeZone,
+    projectId: envelope.data.projectId,
+    action,
+    reasoningLevel: envelope.data.reasoningLevel,
+    temporary: envelope.data.temporary,
+    responseStyle: envelope.data.responseStyle,
+  };
+}
+
+function legacyChatRequestAction({
+  trigger,
+  messageId,
+  userMessageId,
+}: {
+  trigger: "submit-message" | "regenerate-message";
+  messageId?: string;
+  userMessageId: string;
+}): ChatRequestAction {
+  if (trigger === "regenerate-message") {
+    return messageId
+      ? { type: "regenerate", targetAssistantMessageId: messageId }
+      : { type: "retry", userMessageId };
+  }
+  return messageId
+    ? { type: "edit", targetUserMessageId: messageId }
+    : { type: "submit" };
+}

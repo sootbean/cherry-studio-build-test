@@ -1,0 +1,184 @@
+# Web app guidance
+
+This workspace is the self-hosted OvertChat product: a Next.js server, the
+browser client, the mobile API, and the SQLite persistence layer. SQLite is the
+application source of truth. Redis is optional infrastructure for reconnectable
+chat delivery.
+
+## Architecture
+
+- `app/api` serves browser, desktop, and mobile clients. Every other path is
+  served by `app/[[...slug]]`, which renders the client-only UI in `spa/`.
+- `spa/` is the browser application: TanStack Router routes, loaders, and the
+  `App` entry. The desktop app bundles the same `App`. UI code reaches the
+  server only through `/api`, resolved with `apiUrl()`. It must not import
+  server modules or `next/*` routing, image, or header APIs.
+- Route loaders and `beforeLoad` guards read data through the `queryOptions`
+  in `lib/queries`, so the hooks start with that data already cached. A missing
+  resource redirects, and any other failure surfaces as an error.
+- `components/AppShell.tsx`, `components/Sidebar.tsx`, and
+  `components/chat/ChatArea.tsx` form the main browser application.
+- `lib/db` owns schema, queries, transactions, migrations, and search indexing.
+- `lib/providers` owns provider definitions, model discovery, generated model
+  metadata, protocol adapters, and AI SDK model construction.
+- `lib/chat` owns chat request validation and message helpers; `lib/streams`
+  owns cancellation and optional reconnectable-stream integration.
+- `lib/capabilities` validates search and speech configuration;
+  `lib/db/serverCapabilities.ts` persists it.
+- `lib/voice` owns realtime-session tickets, browser transport, audio
+  delivery, session leases, and service availability. Voice and text
+  turns share canonical messages and generation in `lib/chat/run.ts`. Chat kind
+  is legacy provenance; it does not restrict input mode.
+- `lib/agents` owns Agent Connections projections and access rules.
+  `lib/agents/connector` owns the authorized web-side connector relay.
+- `lib/mcp` owns MCP configuration, connections, tool bindings, and lifecycle.
+- `lib/queries` owns client-side React Query keys, queries, and mutations.
+
+## Authentication boundaries
+
+Better Auth sessions authorize browser and mobile APIs. Clients on other
+origins, such as the desktop app, send the session token as
+`Authorization: Bearer` through Better Auth's bearer plugin, so routes resolve
+sessions only through `auth.api.getSession()`. Database operations must also
+scope resources by the authenticated user; checking only that a session exists
+is insufficient.
+
+`proxy.ts` applies CORS to every `/api` route for the origins allowed by
+`lib/cors.ts`; routes do not set CORS headers or export `OPTIONS` handlers.
+Increment `CLIENT_API_LEVEL` in `@overtchat/shared/ping` when a change breaks
+existing bundled clients.
+
+Host Connector routes authenticate connector tokens. Internal management routes
+authenticate `OVERTCHAT_MANAGEMENT_SECRET`. Keep both separate from user
+sessions, and never expose connector tokens, management secrets, provider keys,
+or executable MCP configuration through user APIs.
+
+Realtime voice browser routes require the user session and issue short-lived,
+chat-bound tickets. Internal voice routes independently authenticate
+`VOICE_SHARED_SECRET` and verify the ticket; the sidecar must not become a
+trusted substitute for user authorization.
+
+Initial administrator creation requires the operator's one-time setup code and
+atomically consumes setup authorization. Public signup cannot bypass this;
+administrators create subsequent users through Better Auth's admin path.
+See [initial setup](../../docs/deploy.md#install).
+
+## Chat and persistence
+
+`lib/chat/run.ts` is the shared streaming orchestration boundary for text and
+voice; API routes authenticate and adapt transport. Validate and
+authorize the complete request, resolve the provider and project, inline
+uploads, and convert messages before mutating persistent state.
+
+Saved turns use `commitChatTurn()` and `completeChatStream()` from
+`lib/db/chatTurns.ts`. Preserve their transaction boundaries, stream-ID
+ownership, edit/regenerate truncation, message and FTS consistency, usage
+recording, and partial-response behavior.
+
+Temporary chats do not claim streams or persist chats, messages, titles, search
+records, or usage. Redis-backed resumability changes stream delivery only; it
+does not replace SQLite persistence.
+
+Messages persist AI SDK `UIMessage` identity, role, parts, and metadata.
+Rendering, attachments, export, and search extraction consume that
+representation; do not introduce a parallel plain-text message model.
+
+## Providers and tools
+
+Provider identity comes from `model_configs.provider_id`, never from endpoint
+URLs. Adding a provider requires its catalog definition, one adapter under
+`lib/providers/server/adapters`, registry wiring, discovery behavior, and
+contract tests. Chat routes must remain provider-neutral.
+
+`lib/providers/server/model-catalog.json` and its manifest are generated,
+committed inputs for offline capability and pricing defaults. Update and
+validate them through the catalog scripts; commit both artifacts.
+
+Web search and URL retrieval go through `@yoloyash/web-basics`, which owns
+redirect, extraction, size, and SSRF policy.
+
+`inlineUploads()` includes each message's documents up to a budget derived
+only from the model, so saved messages render identically across turns.
+`lib/chat/file-tools.ts` reads the rest. Its results store character ranges into
+immutable uploads, never document text, and are rehydrated during replay. See
+[attachment reading](../../docs/development.md#chat-attachment-reading-validation).
+
+Model-created documents are the saved results of their tool calls in
+`lib/documents/tools.ts`: each result is a complete version. Keep them in
+message parts rather than a separate table so history operations stay
+consistent. See [documents](../../docs/development.md#model-created-documents-validation).
+
+`lib/sandbox` calls the optional code sandbox over HTTP; the app never runs
+model code itself. Files a run returns become the user's uploads, and run
+results keep only their `/api/uploads` references, which replay, sharing, the
+library and the orphan sweep resolve like other uploads. Only owner upload URLs
+reach models; share URLs are for public rendering. See
+[code execution](../../docs/development.md#code-execution-validation).
+
+MCP input is validated in `lib/mcp/schema.ts`. STDIO configuration remains
+structured as command, arguments, environment, passthrough, and working
+directory. `lib/mcp/manager.ts` scopes runtimes by user and chat; release
+bindings after generation and preserve invalidation, idle-close, and
+chat-deletion cleanup.
+
+## Agent Connections
+
+`lib/agents/connector/broker.ts` owns live connector channels, request dispatch,
+reconnect handling, and subscriptions. It is process-local; durable connection,
+workspace, and session metadata belongs in `lib/db`.
+
+`lib/agents/sessionReplica.ts` re-exports the bridge's shared client replica
+helpers for connector snapshots and ordered events. It is not an independent
+runtime or persistence layer.
+Preserve cursor, epoch, and sequence reconciliation when changing the
+agent-session APIs or SSE client.
+
+A command can have an unknown outcome when the connector disconnects. Do not
+automatically replay it unless the connector command journal makes that
+operation replay-safe.
+
+Protocol payloads come from `@overtchat/agent-bridge`. Provider transcript
+normalization remains in the runtime/connector. `lib/agents/presentation.ts`
+re-exports the shared transcript projection from
+`@overtchat/shared/agent-presentation`; browser-specific rendering stays in
+`components/agents`.
+
+## Database and startup
+
+`lib/db/schema.ts` is authoritative. Generate and review a Drizzle migration
+after schema changes and commit both. Published migrations are immutable.
+
+Changes to searchable message data must update `lib/search/extract.ts` together
+with the FTS schema, triggers, migrations, and focused tests.
+
+`npm run auth:generate` replaces `lib/db/schema.ts` with Better Auth's fragment.
+Use the result as an update source, restore the application tables, and only
+then generate a migration.
+
+`instrumentation.ts` is the Node.js startup boundary for migrations, capability
+defaults, and maintenance. The production build uses standalone output; add
+runtime files that imports cannot trace to `next.config.ts`.
+
+## Client conventions
+
+React Query owns remote client state. Define reusable keys in
+`lib/queries/keys.ts` and update or invalidate affected caches after mutations
+and stream completion.
+
+Shared theme values come from `@overtchat/shared/theme.css`; web-specific tokens
+remain in `app/globals.css`.
+
+Use `@/*` for workspace imports. Run focused tests while iterating, then the web
+typecheck, lint, and build. Auth, chat persistence, migrations, connector
+transport, and import/export changes require their relevant integration or E2E
+coverage.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

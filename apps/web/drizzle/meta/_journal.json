@@ -1,0 +1,195 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1778574373973,
+      "tag": "0000_glossy_omega_sentinel",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1779355957251,
+      "tag": "0001_lethal_pandemic",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1779617243898,
+      "tag": "0002_secret_mach_iv",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1784158936994,
+      "tag": "0003_friendly_calypso",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1784530294874,
+      "tag": "0004_next_captain_marvel",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1785278430797,
+      "tag": "0005_default_model_system_prompt",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1785355122236,
+      "tag": "0006_lovely_kid_colt",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1785446327401,
+      "tag": "0007_eminent_nova",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1786171471895,
+      "tag": "0008_tense_plazm",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1786653947672,
+      "tag": "0009_common_human_torch",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1786682215506,
+      "tag": "0010_deep_nico_minoru",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1787078954158,
+      "tag": "0011_exotic_banshee",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1787121893745,
+      "tag": "0012_ancient_martin_li",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1787963760301,
+      "tag": "0013_personalization-memory",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1788128256206,
+      "tag": "0014_lush_karnak",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1788400628562,
+      "tag": "0015_flat_whiplash",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1789170946882,
+      "tag": "0016_organic_venom",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1789362662022,
+      "tag": "0017_salty_lilandra",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1790633274021,
+      "tag": "0018_model_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1791025431476,
+      "tag": "0019_chat_pinning",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1791865711968,
+      "tag": "0020_dusty_shotgun",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1792137964716,
+      "tag": "0021_stiff_mongu",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1792233271119,
+      "tag": "0022_two_factor",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1792722686169,
+      "tag": "0023_chat_sharing",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1792798073627,
+      "tag": "0024_model_reasoning_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1792799328340,
+      "tag": "0025_project_default_model",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1792823579434,
+      "tag": "0026_agent_workspace_worktree_parent",
+      "breakpoints": true
+    }
+  ]
+}

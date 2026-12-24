@@ -1,0 +1,1098 @@
+import {
+  Feather,
+  Ionicons,
+  MaterialCommunityIcons,
+} from "@expo/vector-icons";
+import { useLayoutState } from "@shopify/flash-list";
+import { useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Animated,
+  Image,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import {
+  cleanDomain,
+  codeExecutionFiles,
+  codeRunStatus,
+  faviconUrl,
+  type CodeExecutionPart,
+  type FetchedImage,
+  type FetchUrlPart,
+  isCodeExecutionPart,
+  isReadFilePart,
+  isSearchFilesPart,
+  isToolSettled,
+  parseMcpToolName,
+  readFileRangeLabel,
+  type ReadFilePart,
+  type SearchFilesPart,
+  webSearchProviderLabel,
+  webSearchResults,
+  type WebSearchPart,
+  type WebSearchResult,
+} from "@overtchat/shared";
+import type { DynamicToolUIPart } from "ai";
+import { getApiBase } from "@/lib/api";
+import { useAuthCookie } from "@/lib/auth/useAuthCookie";
+import { useTheme } from "@/lib/theme";
+import { CodeBlock } from "./CodeBlock";
+import { CodeExecutionFiles } from "./CodeExecutionFiles";
+import { MarkdownBody } from "./MarkdownBody";
+
+type ReasoningPart = { type: "reasoning"; text: string; state?: string };
+export type ActivityPart =
+  | WebSearchPart
+  | FetchUrlPart
+  | ReadFilePart
+  | SearchFilesPart
+  | CodeExecutionPart
+  | DynamicToolUIPart
+  | ReasoningPart;
+
+function isWebSearch(p: ActivityPart): p is WebSearchPart {
+  return p.type === "tool-web_search";
+}
+function isFetchUrl(p: ActivityPart): p is FetchUrlPart {
+  return p.type === "tool-fetch_url";
+}
+function isReasoning(p: ActivityPart): p is ReasoningPart {
+  return p.type === "reasoning";
+}
+function isMcpTool(p: ActivityPart): p is DynamicToolUIPart {
+  return p.type === "dynamic-tool" && parseMcpToolName(p.toolName) !== null;
+}
+function isFileTool(p: ActivityPart): p is ReadFilePart | SearchFilesPart {
+  return isReadFilePart(p) || isSearchFilesPart(p);
+}
+function isTool(
+  p: ActivityPart,
+): p is Exclude<ActivityPart, ReasoningPart> {
+  return (
+    isWebSearch(p) ||
+    isFetchUrl(p) ||
+    isFileTool(p) ||
+    isCodeExecutionPart(p) ||
+    isMcpTool(p)
+  );
+}
+
+/**
+ * One run of model "work" — interleaved reasoning + web tool calls — rendered
+ * as a chain-of-thought timeline: a single live status line up top, then a
+ * left-rail timeline where each part is its own typed step node, in order.
+ * Adding a new activity kind (e.g. code execution) is one new step icon +
+ * renderer; nothing else moves. Mirrors the web ChainOfThought, RN-native.
+ */
+export function ChainOfThought({
+  parts,
+  active,
+}: {
+  parts: ActivityPart[];
+  active: boolean;
+}) {
+  const { colors, fonts } = useTheme();
+  const [open, setOpen] = useLayoutState(false);
+  const [duration, setDuration] = useState(0);
+  const startedAtRef = useRef<number | null>(null);
+  const settledRef = useRef(false);
+
+  useEffect(() => {
+    if (active) {
+      if (startedAtRef.current == null) startedAtRef.current = Date.now();
+      settledRef.current = false;
+      const tick = () => {
+        if (startedAtRef.current != null) {
+          setDuration(Math.floor((Date.now() - startedAtRef.current) / 1000));
+        }
+      };
+      tick();
+      const id = setInterval(tick, 1000);
+      return () => clearInterval(id);
+    }
+    if (startedAtRef.current != null && !settledRef.current) {
+      settledRef.current = true;
+      setDuration(
+        Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000)),
+      );
+    }
+  }, [active]);
+
+  const lastTool = [...parts].reverse().find(isTool);
+  const toolKind = lastTool
+    ? isFileTool(lastTool)
+      ? "file"
+      : isCodeExecutionPart(lastTool)
+        ? "code"
+        : "web"
+    : null;
+  const lastToolFailed = lastTool?.state === "output-error";
+  const last = parts[parts.length - 1];
+  const label = active ? activeLabel(last) : settledLabel(parts, duration);
+
+  function toggle() {
+    setOpen((o) => !o);
+  }
+
+  return (
+    <View style={styles.wrap}>
+      {/* Live status line — the only thing visible when collapsed. */}
+      <Pressable
+        onPress={toggle}
+        hitSlop={6}
+        style={({ pressed }) => [styles.header, { opacity: pressed ? 0.7 : 1 }]}
+      >
+        <StatusIcon
+          active={active}
+          toolKind={toolKind}
+          failed={lastToolFailed}
+          color={colors.mutedForeground}
+        />
+        <ShimmerLabel active={active}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.headerLabel,
+              { color: colors.foreground, fontFamily: fonts.sansMedium },
+            ]}
+          >
+            {label}
+          </Text>
+        </ShimmerLabel>
+        <Feather
+          name={open ? "chevron-up" : "chevron-down"}
+          size={14}
+          color={colors.mutedForeground}
+        />
+      </Pressable>
+
+      {/* Timeline — typed step nodes on a left rail, in original order. */}
+      {open ? (
+        <View style={styles.timeline}>
+          {parts.map((part, i) => (
+            <Step key={i} part={part} isLast={i === parts.length - 1} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Leading status glyph: spinner while active, else the tool kind / brain. */
+function StatusIcon({
+  active,
+  toolKind,
+  failed,
+  color,
+}: {
+  active: boolean;
+  toolKind: "web" | "file" | "code" | null;
+  failed: boolean;
+  color: string;
+}) {
+  if (active) {
+    return <ActivityIndicator size="small" color={color} style={styles.statusIcon} />;
+  }
+  if (failed) {
+    return (
+      <Ionicons
+        name="alert-circle-outline"
+        size={15}
+        color={color}
+        style={styles.statusIcon}
+      />
+    );
+  }
+  if (toolKind === "file") {
+    return (
+      <Ionicons
+        name="document-text-outline"
+        size={15}
+        color={color}
+        style={styles.statusIcon}
+      />
+    );
+  }
+  if (toolKind === "code") {
+    return (
+      <Ionicons name="code-slash-outline" size={15} color={color} style={styles.statusIcon} />
+    );
+  }
+  if (toolKind === "web") {
+    return (
+      <Ionicons name="globe-outline" size={15} color={color} style={styles.statusIcon} />
+    );
+  }
+  return (
+    <MaterialCommunityIcons
+      name="brain"
+      size={15}
+      color={color}
+      style={styles.statusIcon}
+    />
+  );
+}
+
+/** Gentle opacity pulse on the label while the run is live (web's shimmer). */
+function ShimmerLabel({
+  active,
+  children,
+}: {
+  active: boolean;
+  children: React.ReactNode;
+}) {
+  const opacity = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!active) {
+      opacity.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, {
+          toValue: 0.4,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [active, opacity]);
+
+  return (
+    <Animated.View style={[styles.labelWrap, { opacity }]}>{children}</Animated.View>
+  );
+}
+
+/** A single timeline node: left rail (icon + connector) + the step's content. */
+function Step({ part, isLast }: { part: ActivityPart; isLast: boolean }) {
+  const icon: RailIcon =
+    isTool(part) && part.state === "output-error"
+      ? "failed"
+      : isWebSearch(part)
+        ? "search"
+        : isFetchUrl(part)
+          ? "globe"
+          : isReadFilePart(part)
+            ? "file"
+            : isSearchFilesPart(part)
+              ? "file-search"
+              : isCodeExecutionPart(part)
+                ? "code"
+                : isMcpTool(part)
+                  ? "tool"
+                  : "brain";
+
+  return (
+    <View style={styles.step}>
+      <Rail icon={icon} isLast={isLast} />
+      <View style={styles.stepBody}>
+        {isWebSearch(part) ? (
+          <SearchStep part={part} />
+        ) : isFetchUrl(part) ? (
+          <FetchStep part={part} />
+        ) : isReadFilePart(part) ? (
+          <ReadFileStep part={part} />
+        ) : isSearchFilesPart(part) ? (
+          <SearchFilesStep part={part} />
+        ) : isCodeExecutionPart(part) ? (
+          <CodeStep part={part} />
+        ) : isMcpTool(part) ? (
+          <McpStep part={part} />
+        ) : isReasoning(part) ? (
+          <ThinkingContent content={part.text} />
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+type RailIcon =
+  | "search"
+  | "globe"
+  | "file"
+  | "file-search"
+  | "code"
+  | "tool"
+  | "brain"
+  | "failed";
+
+/** Left gutter: the step's icon with a connecting line down to the next node. */
+function Rail({ icon, isLast }: { icon: RailIcon; isLast: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.rail}>
+      <View style={[styles.railDot, { backgroundColor: colors.muted }]}>
+        {icon === "failed" ? (
+          <Ionicons name="alert" size={11} color={colors.mutedForeground} />
+        ) : icon === "search" ? (
+          <Ionicons name="search" size={11} color={colors.mutedForeground} />
+        ) : icon === "globe" ? (
+          <Ionicons name="globe-outline" size={11} color={colors.mutedForeground} />
+        ) : icon === "file" ? (
+          <Ionicons name="document-text-outline" size={11} color={colors.mutedForeground} />
+        ) : icon === "file-search" ? (
+          <MaterialCommunityIcons name="file-search-outline" size={11} color={colors.mutedForeground} />
+        ) : icon === "code" ? (
+          <Ionicons name="code-slash-outline" size={11} color={colors.mutedForeground} />
+        ) : icon === "tool" ? (
+          <MaterialCommunityIcons name="wrench-outline" size={11} color={colors.mutedForeground} />
+        ) : (
+          <MaterialCommunityIcons name="brain" size={11} color={colors.mutedForeground} />
+        )}
+      </View>
+      {!isLast ? (
+        <View style={[styles.railLine, { backgroundColor: colors.border }]} />
+      ) : null}
+    </View>
+  );
+}
+
+function McpStep({ part }: { part: DynamicToolUIPart }) {
+  const { colors, fonts } = useTheme();
+  const parsed = parseMcpToolName(part.toolName);
+  const title = part.title ?? parsed?.toolName ?? part.toolName;
+  const server = parsed?.serverName ?? "MCP";
+  const running = !["output-available", "output-error", "output-denied"].includes(
+    part.state,
+  );
+
+  return (
+    <View style={styles.searchStep}>
+      <View style={styles.searchHeader}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.stepTitle,
+            { color: colors.foreground, fontFamily: fonts.sansMedium },
+          ]}
+        >
+          {server} · {title}
+        </Text>
+        <Text
+          style={[
+            styles.metaText,
+            { color: colors.mutedForeground, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {running ? "Running" : part.state === "output-error" ? "Failed" : "Done"}
+        </Text>
+      </View>
+      {part.state === "output-error" ? (
+        <Text
+          style={[
+            styles.errorText,
+            { color: colors.destructive, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {part.errorText}
+        </Text>
+      ) : (
+        <ToolValue label="Input" value={part.input} />
+      )}
+      {part.state === "output-available" ? (
+        <ToolValue label="Output" value={part.output} />
+      ) : null}
+    </View>
+  );
+}
+
+function CodeStep({ part }: { part: CodeExecutionPart }) {
+  const { colors, fonts } = useTheme();
+  const output = part.output;
+  const code = part.input?.code ?? "";
+  const files = codeExecutionFiles(part);
+  return (
+    <View style={styles.searchStep}>
+      <View style={styles.searchHeader}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.stepTitle,
+            { color: colors.foreground, fontFamily: fonts.sansMedium },
+          ]}
+        >
+          Python
+        </Text>
+        <Text
+          style={[
+            styles.metaText,
+            { color: colors.mutedForeground, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {codeRunStatus(part)}
+        </Text>
+      </View>
+      {code ? <CodeBlock code={code} language="python" /> : null}
+      {part.state === "output-error" ? (
+        <Text
+          style={[
+            styles.errorText,
+            { color: colors.destructive, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {part.errorText}
+        </Text>
+      ) : null}
+      {output?.stdout ? (
+        <ToolValue label="Output" value={output.stdout} truncated={output.stdoutTruncated} mono />
+      ) : null}
+      {output?.stderr ? (
+        <ToolValue label="Errors" value={output.stderr} truncated={output.stderrTruncated} mono />
+      ) : null}
+      {files.length ? <CodeExecutionFiles files={files} /> : null}
+    </View>
+  );
+}
+
+function ToolValue({
+  label,
+  value,
+  truncated = false,
+  mono = false,
+}: {
+  label: string;
+  value: unknown;
+  truncated?: boolean;
+  mono?: boolean;
+}) {
+  const { colors, fonts } = useTheme();
+  if (value === undefined) return null;
+  const text = formatToolValue(value);
+  if (!text) return null;
+  return (
+    <View
+      style={[
+        styles.toolValue,
+        { borderColor: colors.border, backgroundColor: colors.muted },
+      ]}
+    >
+      <Text
+        style={[
+          styles.toolValueLabel,
+          { color: colors.mutedForeground, fontFamily: fonts.sansMedium },
+        ]}
+      >
+        {label.toUpperCase()}
+        {truncated ? " (TRUNCATED)" : ""}
+      </Text>
+      <Text
+        selectable
+        style={[
+          styles.toolValueText,
+          { color: colors.foreground, fontFamily: mono ? fonts.mono : fonts.sansRegular },
+        ]}
+      >
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+function formatToolValue(value: unknown): string {
+  let text: string;
+  if (typeof value === "string") {
+    text = value;
+  } else {
+    try {
+      text = JSON.stringify(value, null, 2);
+    } catch {
+      text = String(value);
+    }
+  }
+  return text.length > 20_000 ? `${text.slice(0, 20_000)}\n…` : text;
+}
+
+/** A reasoning part's markdown, rendered as muted text inside a step. */
+function ThinkingContent({ content }: { content: string }) {
+  const trimmed = content.trim();
+  if (!trimmed) return null;
+  return <MarkdownBody text={trimmed} variant="thinking" />;
+}
+
+const RESULTS_PREVIEW = 5;
+
+function SearchStep({ part }: { part: WebSearchPart }) {
+  const { colors, fonts } = useTheme();
+  const [showAll, setShowAll] = useLayoutState(false);
+  const query = part.input?.query?.trim();
+  const results = webSearchResults(part.output);
+  const provider = webSearchProviderLabel(part.output);
+  const hasAnswer =
+    part.output !== undefined &&
+    !Array.isArray(part.output) &&
+    Boolean(part.output.answer);
+  const visible = showAll ? results : results.slice(0, RESULTS_PREVIEW);
+  const hidden = results.length - visible.length;
+
+  function toggleShowAll() {
+    setShowAll((s) => !s);
+  }
+
+  return (
+    <View style={styles.searchStep}>
+      <View style={styles.searchHeader}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.stepTitle,
+            { color: colors.foreground, fontFamily: fonts.sansMedium },
+          ]}
+        >
+          {query || "Searching…"}
+        </Text>
+        {part.state === "output-available" ? (
+          <Text
+            style={[
+              styles.metaText,
+              { color: colors.mutedForeground, fontFamily: fonts.sansRegular },
+            ]}
+          >
+            {results.length > 0
+              ? `${results.length} ${results.length === 1 ? "result" : "results"}`
+              : hasAnswer
+                ? "answer"
+                : "no results"}
+            {provider ? ` · ${provider}` : ""}
+          </Text>
+        ) : null}
+      </View>
+
+      {part.state === "output-error" ? (
+        <Text
+          style={[
+            styles.errorText,
+            { color: colors.destructive, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {part.errorText}
+        </Text>
+      ) : results.length === 0 ? null : (
+        <View
+          style={[
+            styles.resultList,
+            { borderColor: colors.border, backgroundColor: colors.muted },
+          ]}
+        >
+          {visible.map((r, i) => (
+            <ResultRow
+              key={`${r.link}-${i}`}
+              result={r}
+              first={i === 0}
+            />
+          ))}
+          {hidden > 0 || showAll ? (
+            <Pressable
+              onPress={toggleShowAll}
+              style={({ pressed }) => [
+                styles.showAllRow,
+                { borderTopColor: colors.border, opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.showAllText,
+                  { color: colors.mutedForeground, fontFamily: fonts.sansMedium },
+                ]}
+              >
+                {showAll ? "Show less" : `Show ${hidden} more`}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function ResultRow({
+  result,
+  first,
+}: {
+  result: WebSearchResult;
+  first: boolean;
+}) {
+  const { colors, fonts } = useTheme();
+  const domain = cleanDomain(result.link);
+  return (
+    <Pressable
+      onPress={() => Linking.openURL(result.link).catch(() => {})}
+      style={({ pressed }) => [
+        styles.resultRow,
+        !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+        { opacity: pressed ? 0.7 : 1 },
+      ]}
+    >
+      <Favicon domain={domain} />
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.resultTitle,
+          { color: colors.foreground, fontFamily: fonts.sansRegular },
+        ]}
+      >
+        {result.title}
+      </Text>
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.resultDomain,
+          { color: colors.mutedForeground, fontFamily: fonts.sansRegular },
+        ]}
+      >
+        {domain}
+      </Text>
+    </Pressable>
+  );
+}
+
+function FetchStep({ part }: { part: FetchUrlPart }) {
+  const { colors, fonts } = useTheme();
+  const cookie = useAuthCookie();
+  const url = part.input?.url;
+  const domain = url ? cleanDomain(url) : "";
+  const running = !isToolSettled(part);
+  const page = part.output;
+
+  if (part.state === "output-error") {
+    return (
+      <View style={styles.searchStep}>
+        <Text
+          style={[
+            styles.stepTitle,
+            { color: colors.foreground, fontFamily: fonts.sansMedium },
+          ]}
+        >
+          Read {domain || "page"}
+        </Text>
+        <Text
+          style={[
+            styles.errorText,
+            { color: colors.destructive, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {part.errorText}
+        </Text>
+      </View>
+    );
+  }
+
+  if (isFetchedImage(page)) {
+    const source = cookie ? {
+      uri: `${getApiBase()}${page.uploadUrl}`,
+      headers: { Cookie: cookie },
+    } : undefined;
+    return (
+      <Pressable
+        onPress={() => Linking.openURL(page.url).catch(() => {})}
+        style={({ pressed }) => [
+          styles.fetchRow,
+          {
+            borderColor: colors.border,
+            backgroundColor: colors.muted,
+            opacity: pressed ? 0.7 : 1,
+          },
+        ]}
+      >
+        <Image source={source} style={styles.fetchedImage} />
+        <View style={styles.fetchedImageText}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.resultTitle,
+              { color: colors.foreground, fontFamily: fonts.sansRegular },
+            ]}
+          >
+            {page.filename}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.resultDomain,
+              {
+                color: colors.mutedForeground,
+                fontFamily: fonts.sansRegular,
+              },
+            ]}
+          >
+            {cleanDomain(page.url)}
+          </Text>
+        </View>
+        <Text
+          style={[
+            styles.resultDomain,
+            { color: colors.mutedForeground, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          Image
+        </Text>
+      </Pressable>
+    );
+  }
+
+  return (
+    <Pressable
+      onPress={() => Linking.openURL(page?.url ?? url ?? "").catch(() => {})}
+      style={({ pressed }) => [
+        styles.fetchRow,
+        { borderColor: colors.border, backgroundColor: colors.muted, opacity: pressed ? 0.7 : 1 },
+      ]}
+    >
+      {running ? (
+        <ActivityIndicator size="small" color={colors.mutedForeground} style={styles.favicon} />
+      ) : (
+        <Favicon domain={domain} />
+      )}
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.resultTitle,
+          { color: colors.foreground, fontFamily: fonts.sansRegular },
+        ]}
+      >
+        {page?.title ?? (running ? "Reading…" : domain)}
+      </Text>
+      {page ? (
+        <Text
+          style={[
+            styles.resultDomain,
+            { color: colors.mutedForeground, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {page.wordCount.toLocaleString()} words
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function ReadFileStep({ part }: { part: ReadFilePart }) {
+  const { colors, fonts } = useTheme();
+  const output = part.output;
+  return (
+    <View style={styles.searchStep}>
+      <View style={styles.searchHeader}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.stepTitle,
+            { color: colors.foreground, fontFamily: fonts.sansMedium },
+          ]}
+        >
+          {output?.file ?? part.input?.file ?? "file"}
+        </Text>
+        <Text
+          style={[
+            styles.metaText,
+            { color: colors.mutedForeground, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {part.state === "output-error"
+            ? "Failed"
+            : output
+              ? readFileRangeLabel(output)
+              : "Reading…"}
+        </Text>
+      </View>
+      {part.state === "output-error" ? (
+        <Text
+          style={[
+            styles.errorText,
+            { color: colors.destructive, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {part.errorText}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function SearchFilesStep({ part }: { part: SearchFilesPart }) {
+  const { colors, fonts } = useTheme();
+  const query = part.input?.query?.trim();
+  const output = part.output;
+  return (
+    <View style={styles.searchStep}>
+      <View style={styles.searchHeader}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.stepTitle,
+            { color: colors.foreground, fontFamily: fonts.sansMedium },
+          ]}
+        >
+          {query || "Searching files…"}
+        </Text>
+        {output ? (
+          <Text
+            style={[
+              styles.metaText,
+              { color: colors.mutedForeground, fontFamily: fonts.sansRegular },
+            ]}
+          >
+            {output.totalMatches === 0
+              ? "no matches"
+              : `${output.totalMatches} ${output.totalMatches === 1 ? "match" : "matches"}`}
+          </Text>
+        ) : null}
+      </View>
+      {part.state === "output-error" ? (
+        <Text
+          style={[
+            styles.errorText,
+            { color: colors.destructive, fontFamily: fonts.sansRegular },
+          ]}
+        >
+          {part.errorText}
+        </Text>
+      ) : output && output.matches.length > 0 ? (
+        <View
+          style={[
+            styles.resultList,
+            { borderColor: colors.border, backgroundColor: colors.muted },
+          ]}
+        >
+          {output.matches.map((match, i) => (
+            <View
+              key={i}
+              style={[
+                styles.matchRow,
+                i > 0 && {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.border,
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.resultTitle,
+                  { color: colors.foreground, fontFamily: fonts.sansMedium },
+                ]}
+              >
+                {match.file}
+              </Text>
+              <Text
+                numberOfLines={2}
+                style={[
+                  styles.metaText,
+                  { color: colors.mutedForeground, fontFamily: fonts.sansRegular },
+                ]}
+              >
+                {match.snippet}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function isFetchedImage(value: unknown): value is FetchedImage {
+  return (
+    Boolean(value && typeof value === "object") &&
+    (value as Partial<FetchedImage>).kind === "image"
+  );
+}
+
+/**
+ * A domain favicon with a fallback chain: Google's favicon service →
+ * DuckDuckGo → a globe glyph. Both services 404 on unknown domains, so the
+ * client-side fallback is required, not optional.
+ */
+function Favicon({ domain }: { domain: string }) {
+  const { colors } = useTheme();
+  const [idx, setIdx] = useState(0);
+  const sources = [
+    faviconUrl(domain, 64),
+    `https://icons.duckduckgo.com/ip3/${domain}.ico`,
+  ];
+
+  if (idx >= sources.length) {
+    return (
+      <Ionicons
+        name="globe-outline"
+        size={14}
+        color={colors.mutedForeground}
+        style={styles.favicon}
+      />
+    );
+  }
+  return (
+    <Image
+      source={{ uri: sources[idx] }}
+      onError={() => setIdx((i) => i + 1)}
+      style={[styles.favicon, { backgroundColor: colors.background }]}
+    />
+  );
+}
+
+function activeLabel(last: ActivityPart | undefined): string {
+  if (!last) return "Working…";
+  if (last.type === "tool-web_search") {
+    const query = last.input?.query?.trim();
+    return query ? `Searching "${query}"` : "Searching the web…";
+  }
+  if (last.type === "tool-fetch_url") {
+    const url = last.input?.url;
+    return url ? `Reading ${cleanDomain(url)}` : "Reading page…";
+  }
+  if (isReadFilePart(last)) {
+    const file = last.input?.file;
+    return file ? `Reading ${file}` : "Reading file…";
+  }
+  if (isSearchFilesPart(last)) {
+    const query = last.input?.query?.trim();
+    return query ? `Searching files for "${query}"` : "Searching files…";
+  }
+  if (isCodeExecutionPart(last)) return "Running code…";
+  if (isMcpTool(last)) {
+    const parsed = parseMcpToolName(last.toolName);
+    return parsed
+      ? `Running ${parsed.serverName} · ${parsed.toolName}`
+      : "Running MCP tool…";
+  }
+  return "Thinking";
+}
+
+function settledLabel(parts: ActivityPart[], duration: number): string {
+  const lastTool = [...parts].reverse().find(isTool);
+  if (lastTool?.type === "tool-web_search") {
+    if (lastTool.state === "output-error") return "Web search failed";
+    if (lastTool.state === "output-available") return "Searched the web";
+    return "Web search did not complete";
+  }
+  if (lastTool?.type === "tool-fetch_url") {
+    if (lastTool.state === "output-error") return "Page fetch failed";
+    if (lastTool.state === "output-available") {
+      return isFetchedImage(lastTool.output) ? "Viewed image" : "Read page";
+    }
+    return "Page fetch did not complete";
+  }
+  if (lastTool && isReadFilePart(lastTool)) {
+    if (lastTool.state === "output-error") return "File read failed";
+    if (lastTool.state === "output-available") {
+      return `Read ${lastTool.output?.file ?? lastTool.input?.file ?? "file"}`;
+    }
+    return "File read did not complete";
+  }
+  if (lastTool && isSearchFilesPart(lastTool)) {
+    if (lastTool.state === "output-error") return "File search failed";
+    if (lastTool.state === "output-available") return "Searched files";
+    return "File search did not complete";
+  }
+  if (lastTool && isCodeExecutionPart(lastTool)) {
+    if (lastTool.state === "output-error") return "Code run failed";
+    if (lastTool.state !== "output-available") return "Code run did not complete";
+    const label = lastTool.output?.exitCode === 0 ? "Ran code" : "Code ended with an error";
+    // Run files show inside the steps, so the summary says they are there.
+    const files = parts.filter(isCodeExecutionPart).flatMap(codeExecutionFiles).length;
+    return files ? `${label} · ${files} ${files === 1 ? "file" : "files"}` : label;
+  }
+  if (lastTool && isMcpTool(lastTool)) {
+    const parsed = parseMcpToolName(lastTool.toolName);
+    const label = parsed
+      ? `${parsed.serverName} · ${parsed.toolName}`
+      : "MCP tool";
+    if (lastTool.state === "output-error") return `${label} failed`;
+    if (lastTool.state === "output-available") return `Used ${label}`;
+    return `${label} did not complete`;
+  }
+  return duration > 0 ? `Thought for ${duration}s` : "Thoughts";
+}
+
+const styles = StyleSheet.create({
+  wrap: { marginVertical: 2 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    paddingVertical: 4,
+  },
+  statusIcon: { width: 16, height: 16, alignItems: "center", justifyContent: "center" },
+  labelWrap: { flexShrink: 1 },
+  headerLabel: { fontSize: 13 },
+
+  timeline: { marginTop: 4 },
+  step: { flexDirection: "row", gap: 10 },
+  rail: { alignItems: "center", width: 20 },
+  railDot: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  railLine: { width: 1, flex: 1, marginTop: 4 },
+  stepBody: { flex: 1, paddingBottom: 12 },
+
+  searchStep: { gap: 6 },
+  searchHeader: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  stepTitle: { flexShrink: 1, fontSize: 13 },
+  metaText: { fontSize: 12 },
+  errorText: { fontSize: 12 },
+  toolValue: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 4,
+  },
+  toolValueLabel: { fontSize: 9, letterSpacing: 0.5 },
+  toolValueText: { fontSize: 11, lineHeight: 16 },
+
+  resultList: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  resultRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  resultTitle: { flex: 1, fontSize: 13 },
+  resultDomain: { flexShrink: 0, maxWidth: "35%", fontSize: 12 },
+  showAllRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  showAllText: { fontSize: 12 },
+  matchRow: { gap: 2, paddingHorizontal: 10, paddingVertical: 8 },
+
+  fetchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  favicon: { width: 16, height: 16, borderRadius: 4 },
+  fetchedImage: { width: 48, height: 48, borderRadius: 6 },
+  fetchedImageText: { flex: 1, minWidth: 0 },
+});

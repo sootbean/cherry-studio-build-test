@@ -1,0 +1,351 @@
+import { useChatPreferences } from "@/lib/chatPreferences";
+import { readMessageStats } from "@overtchat/shared/message-stats";
+import {
+  codeExecutionFileIndex,
+  openUIStateKey,
+  type CodeExecutionFile,
+  type OpenUIAction,
+  type OpenUIFormState,
+} from "@overtchat/shared";
+import type { FileUIPart, UIMessage } from "ai";
+import { groupMessageParts, isToolSettled } from "@overtchat/shared";
+import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useMeasuredPopoverAnchor } from "@/components/ui/useMeasuredPopoverAnchor";
+import { buildSourceLookup } from "@/lib/chat/citations";
+import { textOf } from "@/lib/chat/text";
+import { useTheme } from "@/lib/theme";
+import type { useSpeech } from "@/lib/useSpeech";
+import { AttachmentChip } from "./AttachmentChip";
+import { type ActivityPart, ChainOfThought } from "./ChainOfThought";
+import { DocumentCard } from "./DocumentCard";
+import { EditBubble } from "./EditBubble";
+import { MarkdownBody } from "./MarkdownBody";
+import { GeneratedImageCard } from "./GeneratedImageCard";
+import { MemoryArtifact } from "./MemoryArtifact";
+import { OpenUICard } from "./OpenUICard";
+import { MessageActions } from "./MessageActions";
+import { type MessageAction, MessageMenu } from "./MessageMenu";
+import { Sources } from "./Sources";
+
+export function MessageBubble({
+  message,
+  streaming,
+  editing,
+  speech,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onRegenerate,
+  onContinue,
+  onImageReference,
+  onOpenUIAction,
+  openuiStates,
+  liveOpenUI,
+  codeFiles,
+  readOnly = false,
+}: {
+  message: UIMessage;
+  streaming: boolean;
+  editing: boolean;
+  speech: ReturnType<typeof useSpeech>;
+  onStartEdit: (id: string) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (id: string, text: string, files: FileUIPart[]) => void;
+  onRegenerate: (id: string) => void;
+  onContinue?: (id: string) => void;
+  onImageReference?: (file: FileUIPart) => void;
+  onOpenUIAction?: (action: OpenUIAction) => void;
+  openuiStates?: Map<string, OpenUIFormState>;
+  liveOpenUI?: ReadonlySet<string>;
+  /** Files the conversation's runs returned, which replies link by name. */
+  codeFiles?: ReadonlyMap<string, CodeExecutionFile>;
+  readOnly?: boolean;
+}) {
+  const { colors, radii, fonts } = useTheme();
+  const preferences = useChatPreferences();
+  const stats = preferences.messageStats ? readMessageStats(message) : null;
+  const [copied, setCopied] = useState(false);
+  const menu = useMeasuredPopoverAnchor();
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sourceLookup = useMemo(() => buildSourceLookup(message), [message]);
+  const ownFiles = useMemo(
+    () => (codeFiles ? undefined : codeExecutionFileIndex([message])),
+    [codeFiles, message],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const text = textOf(message);
+
+  function copyText(t: string) {
+    Clipboard.setStringAsync(t).catch(() => {});
+    setCopied(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopied(false), 1200);
+  }
+
+  if (message.role === "user") {
+    const fileParts = message.parts.filter(
+      (p): p is FileUIPart => p.type === "file",
+    );
+    if (!text && fileParts.length === 0 && !editing) return null;
+
+    const actions: MessageAction[] = streaming
+      ? []
+      : text
+        ? readOnly
+          ? ["copy"]
+          : ["copy", "edit"]
+        : readOnly
+          ? []
+          : ["edit"];
+
+    function onMenuSelect(action: MessageAction) {
+      if (action === "copy") copyText(text);
+      else if (action === "edit") onStartEdit(message.id);
+    }
+
+    function openUserMenu() {
+      if (actions.length === 0) return;
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      menu.open();
+    }
+
+    return (
+      <View ref={menu.anchorRef} collapsable={false} style={styles.userRow}>
+        {fileParts.length > 0 && !editing ? (
+          <View style={styles.attachmentsRow}>
+            {fileParts.map((part, i) => (
+              <AttachmentChip
+                key={`${part.url}-${i}`}
+                attachment={part}
+                onLongPress={openUserMenu}
+              />
+            ))}
+          </View>
+        ) : null}
+        <View>
+          {editing ? (
+            <EditBubble
+              initialText={text}
+              initialFiles={fileParts}
+              onCancel={onCancelEdit}
+              onSave={(next, files) => onSaveEdit(message.id, next, files)}
+            />
+          ) : text ? (
+            <Pressable
+              onLongPress={openUserMenu}
+              delayLongPress={300}
+              style={({ pressed }) => [
+                styles.userBubble,
+                {
+                  backgroundColor: colors.secondary,
+                  borderRadius: radii.xxl,
+                  opacity: pressed ? 0.9 : 1,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.userText,
+                  {
+                    color: colors.secondaryForeground,
+                    fontFamily: fonts.sansRegular,
+                  },
+                ]}
+                selectable
+              >
+                {text}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+        <MessageMenu
+          from={menu.anchorRect}
+          visible={menu.visible}
+          actions={actions}
+          placement="top"
+          onSelect={onMenuSelect}
+          onClose={menu.close}
+        />
+      </View>
+    );
+  }
+
+  const hasAnyText = text.trim().length > 0;
+  const showActions = !streaming && hasAnyText;
+  const assistantActions: MessageAction[] =
+    !streaming && hasAnyText
+      ? readOnly
+        ? ["copy"]
+        : ["copy", "regenerate", ...(onContinue ? ["continue" as const] : [])]
+      : [];
+  function onAssistantMenuSelect(action: MessageAction) {
+    if (action === "copy") copyText(text);
+    else if (action === "regenerate") onRegenerate(message.id);
+    else if (action === "continue") onContinue?.(message.id);
+  }
+
+  function openAssistantMenu() {
+    if (assistantActions.length === 0) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    menu.open();
+  }
+
+  return (
+    <View ref={menu.anchorRef} collapsable={false} style={styles.assistantRow}>
+      <Pressable
+        onLongPress={openAssistantMenu}
+        delayLongPress={300}
+        style={styles.assistantInner}
+      >
+        {groupMessageParts(message.parts).map((seg, i, segs) => {
+          const isLast = i === segs.length - 1;
+          if (seg.kind === "text") {
+            return (
+              <MarkdownBody
+                key={`t-${seg.index}`}
+                text={(seg.part as { text: string }).text}
+                sourceLookup={sourceLookup}
+                codeFiles={codeFiles ?? ownFiles}
+              />
+            );
+          }
+          if (seg.kind === "image") {
+            return (
+              <GeneratedImageCard
+                key={`i-${seg.index}`}
+                part={seg.part}
+                streaming={streaming}
+                onReference={readOnly ? undefined : onImageReference}
+              />
+            );
+          }
+          if (seg.kind === "openui") {
+            return (
+              <OpenUICard
+                messageId={message.id}
+                initialState={openuiStates?.get(openUIStateKey(message.id, seg.part.toolCallId))}
+                onAction={readOnly ? undefined : onOpenUIAction}
+                key={seg.part.toolCallId}
+                part={seg.part}
+                streaming={streaming}
+                deferred={
+                  liveOpenUI !== undefined &&
+                  !liveOpenUI.has(openUIStateKey(message.id, seg.part.toolCallId))
+                }
+              />
+            );
+          }
+          if (seg.kind === "memory") {
+            return (
+              <MemoryArtifact key={`m-${seg.startIndex}`} parts={seg.parts} />
+            );
+          }
+          if (seg.kind === "document") {
+            return (
+              <DocumentCard
+                key={seg.part.toolCallId}
+                part={seg.part}
+                streaming={streaming}
+              />
+            );
+          }
+          const trailing = seg.parts[seg.parts.length - 1];
+          const trailingDone =
+            trailing.type === "reasoning"
+              ? (trailing as { state?: string }).state === "done"
+              : isToolSettled(trailing as Parameters<typeof isToolSettled>[0]);
+          const active = streaming && isLast && !trailingDone;
+          return (
+            <ChainOfThought
+              key={`a-${seg.startIndex}`}
+              parts={seg.parts as ActivityPart[]}
+              active={active}
+            />
+          );
+        })}
+        {!streaming ? <Sources message={message} /> : null}
+        {!streaming && stats && (
+          <Text
+            style={{
+              color: colors.mutedForeground,
+              fontFamily: fonts.sansRegular,
+              fontSize: 12,
+            }}
+          >
+            {[
+              stats.totalTokens !== undefined
+                ? `${stats.totalTokens.toLocaleString()} tokens`
+                : undefined,
+              stats.responseTokens !== undefined
+                ? `${stats.responseTokens.toLocaleString()} output`
+                : undefined,
+              stats.tps !== undefined
+                ? `${stats.tps.toFixed(1)} tok/s`
+                : undefined,
+              stats.ttftMs !== undefined
+                ? `${(stats.ttftMs / 1000).toFixed(2)}s to first token`
+                : undefined,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        )}
+        {streaming && !hasAnyText ? (
+          <Text style={{ color: colors.mutedForeground }}>▍</Text>
+        ) : null}
+        {showActions ? (
+          <MessageActions
+            copied={copied}
+            onCopy={() => copyText(text)}
+            onRegenerate={readOnly ? undefined : () => onRegenerate(message.id)}
+            onContinue={
+              readOnly || !onContinue ? undefined : () => onContinue(message.id)
+            }
+            onSpeak={
+              text ? () => void speech.play(message.id, text) : undefined
+            }
+            speechStatus={
+              speech.activeId === message.id ? speech.status : "idle"
+            }
+          />
+        ) : null}
+      </Pressable>
+      <MessageMenu
+        from={menu.anchorRect}
+        visible={menu.visible}
+        actions={assistantActions}
+        placement="bottom"
+        onSelect={onAssistantMenuSelect}
+        onClose={menu.close}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  userRow: { alignItems: "flex-end", gap: 6 },
+  assistantRow: { alignItems: "stretch" },
+  assistantInner: { gap: 4 },
+  attachmentsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 6,
+    maxWidth: "85%",
+  },
+  userBubble: {
+    maxWidth: "85%",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  userText: { fontSize: 15, lineHeight: 22 },
+});

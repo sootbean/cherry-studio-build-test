@@ -1,0 +1,35 @@
+# Host Connector guidance
+
+This workspace is the host-native bridge between an OvertChat server and local
+or SSH-hosted coding agents. It maintains an authenticated outbound connection,
+runs provider sessions through `@overtchat/agent-runtime`, and sends their state
+back using contracts from `@overtchat/agent-bridge`.
+
+## Architecture
+
+- `src/cli.ts`, `src/config.ts`, and `src/service.ts` own pairing, persisted
+  credentials, command routing, and systemd/launchd/Task Scheduler user-service installation.
+- `src/client.ts` owns the server connection, reconnect behavior, command
+  stream, event delivery, acknowledgements, and connector instance lock.
+- `src/daemon.ts` dispatches bridge requests, manages live agent sessions, and
+  coordinates command execution with durable state.
+- `src/state.ts` persists command deduplication, durable outbound events,
+  session descriptors, and queued messages across reconnects and restarts.
+- `src/timeline.ts` is the canonical per-session event history used for replay
+  and synchronization. Live session events are recoverable hints derived from
+  this timeline.
+- `src/runtime.ts` and `src/ssh.ts` adapt local or SSH process execution to the
+  runtime package. SSH targets remain OpenSSH aliases; the connector does not
+  manage private keys.
+
+The connector is outbound-only and does not run a listening server. It does
+provide shell access: workspace terminals run an interactive shell on the
+workspace host and stream it through the server's terminal relay over an
+outbound connection, so terminal input is remote shell access for whoever the
+server authorizes.
+Changes to command handling or event delivery must preserve journal-before-ack
+ordering, command deduplication, and timeline recovery across restarts.
+
+Run the workspace tests, typecheck, and build before finishing. Changes to
+transport or persistence require the corresponding client, daemon, state, and
+timeline tests.

@@ -1,0 +1,46 @@
+import { getErrorMessage, speechErrorMessage, readableMessageText } from "@overtchat/shared";
+import { remark } from "remark";
+import strip from "strip-markdown";
+import type { UIMessage } from "ai";
+import type { DictationError } from "@/lib/useDictation";
+import { stripCitationMarkers } from "@/lib/citations";
+
+const stripper = remark().use(strip);
+
+export function stripMarkdown(s: string): string {
+  return String(stripper.processSync(s)).replace(/\s+/g, " ").trim();
+}
+
+export function textOf(message: UIMessage): string {
+  return readableMessageText(message);
+}
+
+export function speakableText(message: UIMessage): string {
+  return stripMarkdown(stripCitationMarkers(readableMessageText(message)));
+}
+
+export function dictationErrorMessage(
+  err: DictationError,
+  isAdmin: boolean,
+): string {
+  switch (err.kind) {
+    case "permission":
+      return "Microphone access denied. Allow it in your browser settings to dictate.";
+    case "insecure_context":
+      return "Microphone access requires HTTPS on this address. Open OvertChat over HTTPS, or use localhost on the computer running the server.";
+    case "unsupported":
+      return "Your browser doesn't support audio recording.";
+    case "stt_unavailable":
+      return speechErrorMessage("stt", err.code) +
+        (!isAdmin && (err.code === "speech_disabled" || err.code === "speech_not_configured")
+          ? " Ask an administrator to enable it." : "");
+    case "empty":
+      return "No speech detected. Try again.";
+    case "other":
+      return err.message;
+  }
+}
+
+export function chatErrorMessage(error: Error): string {
+  return getErrorMessage(error, "Couldn't complete the response. Please try again.");
+}

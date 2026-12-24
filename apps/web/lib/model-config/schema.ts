@@ -1,0 +1,262 @@
+import { z } from "zod";
+import { CustomImageOptionsSchema, customImageOptions } from "./image-options";
+import { REASONING_EFFORTS } from "@overtchat/shared";
+import { ReasoningOverrideSchema } from "./reasoning-override";
+import {
+  API_FORMAT_IDS,
+  PROVIDERS,
+  PROVIDER_IDS,
+  type ApiFormat,
+  type ProviderId,
+} from "@/lib/providers/catalog";
+
+export type { PublicModelConfig } from "@overtchat/shared";
+
+export type {
+  AdminModelConfig,
+  ModelPricing,
+  CatalogModelPricing,
+} from "@overtchat/shared/admin-settings";
+
+const EndpointSchema = z
+  .string()
+  .trim()
+  .min(1, "Endpoint is required")
+  .refine(isHttpEndpoint, "Endpoint must be an absolute HTTP or HTTPS URL")
+  .transform((value) => value.replace(/\/+$/, ""));
+
+/**
+ * Structural model-config validation shared by HTTP routes and the settings UI.
+ * Provider-specific semantics are validated by the server registry before save.
+ */
+const ProviderConnectionObject = z.object({
+  providerId: z.enum(PROVIDER_IDS),
+  apiFormat: z.enum(API_FORMAT_IDS),
+  baseUrl: EndpointSchema,
+  apiKey: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? null),
+});
+
+export const ProviderConnectionSchema = ProviderConnectionObject.superRefine(
+  validateProviderConnection,
+);
+
+const RuntimeModelFields = {
+  model: z.string().trim().min(1, "Model is required"),
+  providerOptions: z
+    .record(z.string(), z.unknown())
+    .nullish()
+    .transform((value) => value ?? null),
+  toolCallingEnabled: z
+    .boolean()
+    .nullish()
+    .transform((value) => value ?? true),
+};
+
+export function supportsLocalReasoningConfig(
+  providerId: string,
+  apiFormat: string,
+): boolean {
+  return (
+    ["vllm", "llamacpp", "sglang"].includes(providerId) ||
+    (providerId === "custom" && apiFormat === "openai-chat")
+  );
+}
+
+const ModelCapabilitiesSchema = z
+  .object({
+    maxInputTokens: z.number().int().positive().optional(),
+    maxOutputTokens: z.number().int().positive().optional(),
+    inputModalities: z.array(z.string().trim().min(1)).optional(),
+    outputModalities: z.array(z.string().trim().min(1)).optional(),
+    attachment: z.boolean().optional(),
+    toolCalling: z.boolean().optional(),
+    reasoning: z.boolean().optional(),
+    reasoningControls: z
+      .object({
+        toggle: z.boolean(),
+        defaultLevel: z.enum(["off", "on", ...REASONING_EFFORTS]),
+        efforts: z.array(z.enum(REASONING_EFFORTS)).optional(),
+      })
+      .optional(),
+    structuredOutput: z.boolean().optional(),
+    temperature: z.boolean().optional(),
+  })
+  .transform((value) => (Object.keys(value).length > 0 ? value : null));
+
+export const ModelPricingSchema = z.object({
+  input: z.number().finite().nonnegative(),
+  output: z.number().finite().nonnegative(),
+  cacheRead: z.number().finite().nonnegative(),
+  cacheWrite: z.number().finite().nonnegative(),
+});
+
+export const RuntimeModelConfigSchema = ProviderConnectionObject.extend(
+  RuntimeModelFields,
+).superRefine(validateProviderConnection);
+
+export const ModelConfigSchema = ProviderConnectionObject.extend({
+  modelType: z.enum(["chat", "image"]).default("chat"),
+  label: z.string().trim().min(1, "Display name is required"),
+  ...RuntimeModelFields,
+  pricing: ModelPricingSchema.nullish().transform((value) => value ?? null),
+  contextWindow: z
+    .number()
+    .int()
+    .positive("Context window must be a positive integer")
+    .nullish()
+    .transform((value) => value ?? null),
+  discoveredContextWindow: z
+    .number()
+    .int()
+    .positive("Detected context window must be a positive integer")
+    .nullish()
+    .transform((value) => value ?? null),
+  discoveredCapabilities: ModelCapabilitiesSchema.nullish().transform(
+    (value) => value ?? null,
+  ),
+  reasoningOverride: ReasoningOverrideSchema.nullish().transform(
+    (value) => value ?? null,
+  ),
+  systemPrompt: z
+    .string()
+    .nullish()
+    .transform((value) => {
+      const trimmed = value?.trim();
+      return trimmed ? trimmed : null;
+    }),
+  enabled: z
+    .boolean()
+    .nullish()
+    .transform((value) => value ?? true),
+})
+  .superRefine((value, context) => {
+    validateProviderConnection(value, context);
+    const override = value.reasoningOverride;
+    if (
+      override &&
+      !supportsLocalReasoningConfig(value.providerId, value.apiFormat)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["reasoningOverride"],
+        message:
+          "Custom thinking levels require a local or Chat Completions provider.",
+      });
+    }
+    if (value.modelType === "image") {
+      if (!["openai", "google", "custom"].includes(value.providerId)) {
+        context.addIssue({
+          code: "custom",
+          path: ["providerId"],
+          message:
+            "Image models support OpenAI, Google Gemini, and custom OpenAI-compatible providers.",
+        });
+      }
+      if (value.providerId === "custom") {
+        if (value.apiFormat !== "openai-images")
+          context.addIssue({
+            code: "custom",
+            path: ["apiFormat"],
+            message:
+              "Custom image models require the OpenAI Images API format.",
+          });
+        const options = CustomImageOptionsSchema.safeParse(
+          value.providerOptions ?? {},
+        );
+        if (!options.success)
+          for (const issue of options.error.issues)
+            context.addIssue({
+              ...issue,
+              path: ["providerOptions", ...issue.path],
+            });
+      }
+      if (!isHttpEndpoint(value.baseUrl)) return;
+      const endpoint = new URL(value.baseUrl);
+      if (
+        endpoint.username ||
+        endpoint.password ||
+        endpoint.search ||
+        endpoint.hash
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["baseUrl"],
+          message:
+            "Use an endpoint without credentials, query parameters, or fragments.",
+        });
+      }
+    } else if (value.apiFormat === "openai-images") {
+      context.addIssue({
+        code: "custom",
+        path: ["apiFormat"],
+        message: "The Images API cannot be used for chat.",
+      });
+    }
+  })
+  .transform((value) =>
+    value.modelType === "image"
+      ? {
+          ...value,
+          toolCallingEnabled: false,
+          systemPrompt: null,
+          providerOptions:
+            value.providerId === "custom"
+              ? customImageOptions(value.providerOptions)
+              : null,
+          contextWindow: null,
+          discoveredContextWindow: null,
+          discoveredCapabilities: null,
+          reasoningOverride: null,
+          pricing: null,
+        }
+      : value,
+  );
+
+export type ModelConfigInput = z.infer<typeof ModelConfigSchema>;
+
+export interface ModelDiscoveryInput {
+  providerId: ProviderId;
+  apiFormat: ApiFormat;
+  baseUrl: string;
+  apiKey?: string | null;
+}
+
+function validateProviderConnection(
+  value: z.infer<typeof ProviderConnectionObject>,
+  context: z.RefinementCtx,
+) {
+  const provider = PROVIDERS[value.providerId];
+  if (provider.requiresApiKey && !value.apiKey) {
+    context.addIssue({
+      code: "custom",
+      path: ["apiKey"],
+      message: `${provider.label} requires an API key`,
+    });
+  }
+  if (value.providerId === "custom" && value.apiFormat === "auto") {
+    context.addIssue({
+      code: "custom",
+      path: ["apiFormat"],
+      message: "Custom providers require an explicit API format",
+    });
+  }
+  if (value.providerId !== "custom" && value.apiFormat !== "auto") {
+    context.addIssue({
+      code: "custom",
+      path: ["apiFormat"],
+      message: `${provider.label} manages its API format automatically`,
+    });
+  }
+}
+
+function isHttpEndpoint(value: string): boolean {
+  try {
+    const endpoint = new URL(value);
+    return endpoint.protocol === "http:" || endpoint.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
