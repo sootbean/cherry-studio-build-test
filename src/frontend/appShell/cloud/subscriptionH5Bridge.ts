@@ -1,11 +1,15 @@
-import type { TFunction } from 'i18next';
 import * as z from 'zod';
 
+import type { Translate, LocaleFormat } from '@/frontend/i18n';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { formatSubscriptionPrice } from './cloudQuotaFormatting';
 import type { CloudPlanSummary, CloudSubscriptionSummary } from './cloudSubscriptionSummary';
-import type { SubscriptionSheetActionProps } from './SubscriptionSheet';
+import type {
+  SubscriptionPaymentMethodId,
+  SubscriptionPaymentMethodOption,
+  SubscriptionSheetActionProps,
+} from './SubscriptionSheet';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export const SUBSCRIPTION_H5_BRIDGE_VERSION = 1 as const;
@@ -49,19 +53,21 @@ export type SubscriptionH5State = Readonly<{
   region?: string;
   safeArea: SubscriptionH5SafeArea;
   isSignedIn: boolean;
-  requiresSignIn: boolean;
   isSubscribed: boolean;
+  justSubscribed: boolean;
+  adoptedModelName?: string;
   activePlanId?: string;
   activeExpiresAt?: string;
   plans: readonly SubscriptionH5PlanSnapshot[];
   selectedPlanId?: string;
+  paymentMethods?: readonly SubscriptionPaymentMethodOption[];
+  selectedPaymentMethod?: SubscriptionPaymentMethodId;
   contextualModelName?: string;
   primaryActionMode: SubscriptionH5PrimaryActionMode;
   primaryCtaLabel?: string;
   isLoading: boolean;
   isPrimaryBusy: boolean;
   isRestoreBusy: boolean;
-  initialAgreed: boolean;
   requiresAgreement: boolean;
   canResumePendingOrder: boolean;
   supportsRestore: boolean;
@@ -71,21 +77,31 @@ export type SubscriptionH5State = Readonly<{
 }>;
 
 const PlanIdSchema = z.string().trim().min(1).max(128);
+const PaymentMethodSchema = z.enum(['alipay_app', 'wechat_app']);
 
 export const SubscriptionH5CommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready') }),
   z.object({ type: z.literal('select_plan'), planId: PlanIdSchema }),
   z.object({
+    type: z.literal('select_payment_method'),
+    paymentMethod: PaymentMethodSchema,
+  }),
+  z.object({ type: z.literal('sign_in'), planId: PlanIdSchema.optional() }),
+  z.object({
     type: z.literal('subscribe'),
     planId: PlanIdSchema.optional(),
+    paymentMethod: PaymentMethodSchema.optional(),
     agreed: z.boolean(),
   }),
+  z.object({ type: z.literal('retry_store') }),
   z.object({ type: z.literal('restore') }),
+  z.object({ type: z.literal('manage') }),
   z.object({ type: z.literal('open_web_checkout') }),
   z.object({
     type: z.literal('open_legal_link'),
     kind: z.enum(['terms', 'quota_details']),
   }),
+  z.object({ type: z.literal('start_chat') }),
   z.object({ type: z.literal('close') }),
 ]);
 
@@ -99,13 +115,15 @@ export function parseSubscriptionH5Command(raw: string): SubscriptionH5Command |
 }
 
 export function resolveSubscriptionH5PrimaryActionMode({
+  isSignedIn,
   isSubscribed,
   actionProps,
 }: {
+  isSignedIn: boolean;
   isSubscribed: boolean;
   actionProps?: SubscriptionSheetActionProps;
 }): SubscriptionH5PrimaryActionMode {
-  if (actionProps?.requiresSignIn) return 'sign_in';
+  if (!isSignedIn || actionProps?.requiresSignIn) return 'sign_in';
   if (actionProps?.canRetryStoreProducts) return 'retry_store';
   if (isSubscribed) return 'manage';
   if (
@@ -124,11 +142,14 @@ export function buildSubscriptionH5State({
   selectedPlan,
   request,
   language,
+  format,
   t,
   theme,
   platform,
   safeArea,
   isSignedIn,
+  justSubscribed = false,
+  adoptedModelName,
   storePriceByPlanId,
 }: {
   summary: CloudSubscriptionSummary;
@@ -136,11 +157,14 @@ export function buildSubscriptionH5State({
   selectedPlan?: CloudPlanSummary;
   request: SubscriptionSheetRequest | null;
   language: string;
-  t: TFunction;
+  format: LocaleFormat;
+  t: Translate;
   theme: 'light' | 'dark';
   platform: 'ios' | 'android';
   safeArea: SubscriptionH5SafeArea;
   isSignedIn: boolean;
+  justSubscribed?: boolean;
+  adoptedModelName?: string;
   storePriceByPlanId?: Readonly<Record<string, SubscriptionH5StorePrice>>;
 }): SubscriptionH5State {
   const allowPlanFallback =
@@ -153,7 +177,7 @@ export function buildSubscriptionH5State({
         : undefined;
     const fallbackPrice =
       allowPlanFallback && plan.subscription_price
-        ? formatSubscriptionPrice(plan.subscription_price, language, t).combinedLabel
+        ? formatSubscriptionPrice(plan.subscription_price, format, t).combinedLabel
         : undefined;
     const priceLabel = isSelected
       ? actionProps?.isBillingLoading
@@ -171,17 +195,18 @@ export function buildSubscriptionH5State({
       ...(storeDescription ? { storeDescription } : {}),
       canPurchase:
         plan.purchase_available !== false ||
-        (isSelected && Boolean(actionProps?.canResumePendingOrder)),
+        (isSelected &&
+          Boolean(actionProps?.canResumePendingOrder || actionProps?.hasSwitchablePendingOrder)),
     };
   });
 
   const primaryActionMode = resolveSubscriptionH5PrimaryActionMode({
+    isSignedIn,
     isSubscribed: summary.isSubscribed,
     actionProps,
   });
-  const requiresSignIn = Boolean(actionProps?.requiresSignIn);
   const requiresAgreement =
-    !summary.isSubscribed && !requiresSignIn && !actionProps?.canRetryStoreProducts;
+    primaryActionMode === 'subscribe' && !actionProps?.canResumePendingOrder;
 
   return {
     version: SUBSCRIPTION_H5_BRIDGE_VERSION,
@@ -191,19 +216,26 @@ export function buildSubscriptionH5State({
     ...(actionProps?.region ? { region: actionProps.region } : {}),
     safeArea,
     isSignedIn,
-    requiresSignIn,
     isSubscribed: summary.isSubscribed,
+    justSubscribed: Boolean(justSubscribed),
+    ...(adoptedModelName ? { adoptedModelName } : {}),
     ...(summary.activePlan?.id ? { activePlanId: summary.activePlan.id } : {}),
     ...(summary.activeExpiresAt ? { activeExpiresAt: summary.activeExpiresAt } : {}),
     plans,
     ...(selectedPlan?.id ? { selectedPlanId: selectedPlan.id } : {}),
+    ...(actionProps?.paymentMethods && actionProps.paymentMethods.length > 0
+      ? {
+          paymentMethods: actionProps.paymentMethods,
+          selectedPaymentMethod:
+            actionProps.selectedPaymentMethod ?? actionProps.paymentMethods[0].id,
+        }
+      : {}),
     ...(request?.modelName ? { contextualModelName: request.modelName } : {}),
     primaryActionMode,
     ...(actionProps?.primaryCtaLabel ? { primaryCtaLabel: actionProps.primaryCtaLabel } : {}),
     isLoading: Boolean(actionProps?.isBillingLoading),
     isPrimaryBusy: Boolean(actionProps?.isPrimaryBusy),
     isRestoreBusy: Boolean(actionProps?.isRestoreBusy),
-    initialAgreed: Boolean(request?.agreed),
     requiresAgreement,
     canResumePendingOrder: Boolean(actionProps?.canResumePendingOrder),
     supportsRestore: Boolean(actionProps?.onRestore),

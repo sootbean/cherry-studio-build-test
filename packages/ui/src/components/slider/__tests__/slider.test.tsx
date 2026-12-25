@@ -3,15 +3,15 @@ import { Platform, Text } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Slider } from '..';
 import { haptics } from '../../../haptics';
 import { drawerMetrics } from '../../../layout/drawer-metrics';
-import { Slider } from '../slider';
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },
 }));
 
-jest.mock('../slider-control/slider-control', () => {
+jest.mock('../slider-control', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
 
@@ -21,17 +21,32 @@ jest.mock('../slider-control/slider-control', () => {
   };
 });
 
-jest.mock('react-native-reanimated', () => ({
-  useSharedValue: <T,>(initial: T) => {
-    let current = initial;
-    return {
-      get: () => current,
-      set: (next: T) => {
-        current = next;
-      },
-    };
-  },
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => false,
 }));
+
+jest.mock('react-native-reanimated', () => {
+  const { View } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: { View },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
+    ReduceMotion: { Never: 'never' },
+    cancelAnimation: jest.fn(),
+    useAnimatedStyle: (read: () => object) => read(),
+    useDerivedValue: (read: () => number) => ({ get: read }),
+    useSharedValue: <T,>(initial: T) => {
+      let current = initial;
+      return {
+        get: () => current,
+        set: (next: T) => {
+          current = next;
+        },
+      };
+    },
+    withTiming: (target: number) => target,
+  };
+});
 
 jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
@@ -68,7 +83,7 @@ jest.mock('react-native-gesture-handler', () => {
 const { SliderControl: FallbackSliderControl } = jest.requireActual(
   '../slider-control/slider-control.tsx',
 ) as {
-  SliderControl: (typeof import('../slider-control/slider-control'))['SliderControl'];
+  SliderControl: (typeof import('../slider-control'))['SliderControl'];
 };
 
 function getSliderParts(renderer: ReactTestRenderer) {

@@ -243,6 +243,8 @@ export const AgentTurnViewSchema = z.strictObject({
   retryAt: z.iso.datetime().nullable().optional(),
   /** Repeated interruptions paused execution without settling the input. */
   isPaused: z.boolean().optional(),
+  /** Auto-model routing is switching candidates before the first token arrives. */
+  switchingModelName: z.string().min(1).nullable().optional(),
   startedAt: z.iso.datetime(),
   endedAt: z.iso.datetime().nullable(),
 });
@@ -366,6 +368,7 @@ export const AgentToolProgressSchema = z.strictObject({
       name: z.string(),
       /** Display name of a tool the app has no translated title for, such as an MCP tool. */
       title: z.string().optional(),
+      subject: z.string().max(255).optional(),
       args: z.string().max(1000),
       status: z.enum(['pending', 'running', 'ok', 'error', 'interrupted']),
     }),

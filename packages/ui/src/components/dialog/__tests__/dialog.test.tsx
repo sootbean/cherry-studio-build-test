@@ -1,10 +1,10 @@
 import { BackHandler, Platform, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { Dialog } from '..';
 import { Button } from '../../button';
 import { Portal } from '../../portal';
 import { OverlayNavigationProvider } from '../../portal/overlay-navigation';
-import { Dialog } from '../dialog';
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => true,
@@ -20,6 +20,7 @@ jest.mock('react-native-reanimated', () => {
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: (initial: number) => ({ get: () => initial, set: jest.fn() }),
+    withSpring: jest.fn((target: number) => target),
     withTiming: jest.fn((target: number) => target),
   };
 });

@@ -96,19 +96,31 @@ describe('MessageFooter and MessageFooter.Usage', () => {
   }
 
   function layoutCandidates(widths: Record<string, number>) {
-    const probes = renderer!.root
-      .findAllByType(Text)
-      .filter((node) => typeof node.props.onLayout === 'function');
-    act(() => {
-      for (const probe of probes) {
-        const text = String(probe.props.children);
-        const width = widths[text];
-        if (width !== undefined) {
-          probe.props.onLayout({ nativeEvent: { layout: { width } } });
-        }
-      }
-    });
+    const probe = renderer!.root.findAllByType(Text).find((node) => node.props.onTextLayout)!;
+    const lines = Object.entries(widths).map(([text, width], index) => ({
+      text: index === 0 ? text + '\n' : text,
+      width,
+    }));
+    act(() => probe.props.onTextLayout({ nativeEvent: { lines } }));
   }
+
+  test('keeps one measurement paragraph across recycling and ignores widths for the previous labels', () => {
+    const render = (labels: string[]) => (
+      <MessageFooter.Usage accessibilityLabel="Usage" candidates={labels} onPress={jest.fn()} />
+    );
+    act(() => {
+      renderer = create(render(['Long summary', 'Short']));
+    });
+    layoutSlot(50);
+    layoutCandidates({ 'Long summary': 90, Short: 40 });
+    expect(visibleText()).toBe('Short');
+    const probe = renderer!.root.findAllByType(Text).find((node) => node.props.onTextLayout)!;
+    act(() => renderer!.update(render(['New summary', 'New'])));
+    expect(probe.props.children).toBe('New summary\nNew');
+    expect(visibleText()).toBe('New summary');
+    layoutCandidates({ 'New summary': 100, New: 35 });
+    expect(visibleText()).toBe('New');
+  });
 
   test('locks actions and usage onto one non-wrapping row with a fixed-width actions rail', () => {
     act(() => {
@@ -236,5 +248,78 @@ describe('MessageFooter and MessageFooter.Usage', () => {
       '27.3k': 38,
     });
     expect(visibleText()).toBe('27.3k');
+  });
+
+  test('defers actions and usage by one frame on live pending-to-settled transition while reserving row height', () => {
+    const queued: FrameRequestCallback[] = [];
+    const rafSpy = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+      queued.push(cb);
+      return queued.length;
+    });
+    const cancelRafSpy = jest
+      .spyOn(globalThis, 'cancelAnimationFrame')
+      .mockImplementation(() => {});
+
+    try {
+      const renderFooter = (id: string, phase: 'pending' | 'settled') => (
+        <MessageFooter
+          actions={<MessageActions testID="actions-rail" />}
+          id={id}
+          phase={phase}
+          usage={
+            <MessageFooter.Usage
+              accessibilityLabel="27.3k Tokens"
+              candidates={['27.3k Tokens']}
+              onPress={jest.fn()}
+              testID="usage-trigger"
+            />
+          }
+        />
+      );
+
+      const findActionsRail = () =>
+        renderer!.root.findAllByType(View).filter((node) => node.props.testID === 'actions-rail');
+      const findUsageTrigger = () =>
+        renderer!.root
+          .findAllByType('Button' as never)
+          .filter((node) => node.props.testID === 'usage-trigger');
+
+      act(() => {
+        renderer = create(renderFooter('msg-live', 'pending'));
+      });
+      expect(findActionsRail()).toHaveLength(0);
+
+      act(() => {
+        renderer!.update(renderFooter('msg-live', 'settled'));
+      });
+      // Outer row reserves min-h-7 immediately, while toolbar/usage mount on the next frame.
+      const reservedRow = renderer!.root
+        .findAllByType(View)
+        .find(
+          (node) =>
+            typeof node.props.className === 'string' && node.props.className.includes('min-h-7'),
+        );
+      expect(reservedRow).toBeTruthy();
+      expect(findActionsRail()).toHaveLength(0);
+      expect(findUsageTrigger()).toHaveLength(0);
+      expect(queued).toHaveLength(1);
+
+      act(() => {
+        queued.shift()!(16);
+      });
+      expect(findActionsRail()).toHaveLength(1);
+      expect(findUsageTrigger()).toHaveLength(1);
+
+      // Recycled/different row settling synchronously mounts controls without waiting a frame.
+      act(() => {
+        renderer!.update(renderFooter('msg-other', 'settled'));
+      });
+      expect(queued).toHaveLength(0);
+      expect(findActionsRail()).toHaveLength(1);
+      expect(findUsageTrigger()).toHaveLength(1);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+    }
   });
 });

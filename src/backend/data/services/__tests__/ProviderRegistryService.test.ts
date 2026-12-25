@@ -5,16 +5,17 @@ import {
   REASONING_FORMAT_PROFILES,
 } from '@cherrystudio/provider-registry';
 
-import { MobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoader';
+import { MobileRegistryLoader } from '@/backend/data/services/mobileRegistryLoader';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 
 import {
+  applyCapabilityOverride,
   mergePresetModel,
   ProviderRegistryService,
   projectRuntimeReasoning,
   providerRegistryService,
   resolveReasoningProfileFromRegistry,
-} from '../ProviderRegistryService';
+} from '../providerRegistry';
 
 beforeEach(installProviderRegistryTestSnapshot);
 
@@ -186,6 +187,81 @@ describe('provider-registry-service', () => {
         selectableEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
         defaultEffort: 'medium',
       },
+    });
+  });
+
+  test('strips inherited image modality when provider override removes or omits IMAGE_RECOGNITION', () => {
+    const preset: Parameters<typeof mergePresetModel>[0] = {
+      id: 'relay',
+      name: 'Relay',
+      metadata: {},
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: ['text', 'image'],
+    };
+    expect(mergePresetModel(preset, null, 'relay')).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: ['text', 'image'],
+    });
+    for (const capabilities of [
+      { remove: [MODEL_CAPABILITY.IMAGE_RECOGNITION] },
+      { force: [MODEL_CAPABILITY.FUNCTION_CALL] },
+    ]) {
+      expect(
+        mergePresetModel(
+          preset,
+          { providerId: 'relay', modelId: preset.id, capabilities },
+          'relay',
+        ),
+      ).toMatchObject({
+        capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+        inputModalities: ['text'],
+      });
+      expect(
+        mergePresetModel(
+          preset,
+          {
+            providerId: 'relay',
+            modelId: preset.id,
+            capabilities,
+            inputModalities: ['text', 'image'],
+          },
+          'relay',
+        ).inputModalities,
+      ).toEqual(['text', 'image']);
+    }
+
+    expect(
+      applyCapabilityOverride(
+        [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+        { force: [] },
+      ),
+    ).toEqual([]);
+    expect(
+      mergePresetModel(
+        preset,
+        { providerId: 'relay', modelId: preset.id, capabilities: { force: [] } },
+        'relay',
+      ),
+    ).toMatchObject({
+      capabilities: [],
+      inputModalities: ['text'],
+    });
+    expect(
+      mergePresetModel(
+        preset,
+        {
+          providerId: 'relay',
+          modelId: preset.id,
+          capabilities: {
+            force: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+            remove: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+          },
+        },
+        'relay',
+      ),
+    ).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: ['text', 'image'],
     });
   });
 

@@ -92,11 +92,11 @@ jest.mock('../ChatInputSkillSheet', () => ({
   ChatInputSkillSheet: (props: object) =>
     jest.requireActual('react').createElement('SkillSheet', props),
 }));
-jest.mock('../ChatInputSsh', () => ({
+jest.mock('../ChatInputSshSheet', () => ({
   ChatInputSshSheet: (props: object) =>
     jest.requireActual('react').createElement('SshSheet', props),
 }));
-jest.mock('../FilePickerBottomSheet', () => ({
+jest.mock('../../../ChatToolsMenu/components/FilePickerBottomSheet', () => ({
   FilePickerBottomSheet: (props: object) =>
     jest.requireActual('react').createElement('FilePickerSheet', props),
 }));
@@ -147,7 +147,10 @@ test.each([{ agentId: 'agent-b' }, { sessionId: 'session-b' }])(
     expect(mockPush).not.toHaveBeenCalled();
     act(() => renderer.root.findByType('SkillSheet' as never).props.onClosed());
     expect(mockPush).toHaveBeenCalledTimes(1);
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/skills', params });
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/skills',
+      params: { ...params, tab: 'skills' },
+    });
   },
 );
 

@@ -8,7 +8,7 @@ import type { RemoteSessionLivePreview } from '@/shared/contracts/remoteAgent';
 import type { AgentSessionResources } from '@/shared/data/api/schemas/agentSessionMessages';
 import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchTool';
 
-import { ChatArtifactsDrawer } from '../ChatArtifactsDrawer';
+import { ChatArtifactsDrawer } from '..';
 
 const mockUseQuery = jest.fn();
 const mockGetPersist = jest.fn();
@@ -152,7 +152,7 @@ jest.mock('@cherrystudio/ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 jest.mock('react-native-reanimated', () => {
-  const { useRef } = jest.requireActual('react');
+  const { useEffect, useRef } = jest.requireActual<typeof import('react')>('react');
   const { View } = jest.requireActual('react-native');
   return {
     __esModule: true,
@@ -165,6 +165,14 @@ jest.mock('react-native-reanimated', () => {
           value.current = next;
         },
       };
+    },
+    useAnimatedReaction: <T,>(prepare: () => T, react: (next: T, previous: T | null) => void) => {
+      const previous = useRef<T | null>(null);
+      useEffect(() => {
+        const next = prepare();
+        react(next, previous.current);
+        previous.current = next;
+      });
     },
     useAnimatedStyle: (read: () => object) => read(),
     useDerivedValue: <T,>(read: () => T) => ({ get: read }),

@@ -2,7 +2,7 @@ import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import * as z from 'zod';
 
-import { ProviderAccountError } from '@/shared/contracts';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { profileScopedName } from '@/shared/data/activeProfile';
 
 import { ProviderOauthApplicationSchema, ProviderOauthTokensSchema } from './providerOauth';
@@ -57,7 +57,7 @@ async function read<T>(key: string, schema: z.ZodType<T>): Promise<T | null> {
     const value = await SecureStore.getItemAsync(key, OPTIONS);
     return value ? schema.parse(JSON.parse(value)) : null;
   } catch {
-    throw new ProviderAccountError('storage');
+    throw new ProviderAccountError('storage', { detail: 'auth_storage' });
   }
 }
 
@@ -66,7 +66,7 @@ async function write(key: string, value: unknown) {
     if (value === null) await SecureStore.deleteItemAsync(key, OPTIONS);
     else await SecureStore.setItemAsync(key, JSON.stringify(value), OPTIONS);
   } catch {
-    throw new ProviderAccountError('storage');
+    throw new ProviderAccountError('storage', { detail: 'auth_storage' });
   }
 }
 

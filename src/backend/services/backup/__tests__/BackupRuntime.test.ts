@@ -3,7 +3,7 @@ import { File, Paths } from 'expo-file-system';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
 import { FileDownloadError } from '@/backend/services/download';
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import { BackupError, type BackupState } from '@/shared/contracts/backup';
 
 import { packBackup, unpackBackup } from '../backupArchive';
@@ -30,7 +30,7 @@ jest.mock('@/backend/data/db/backupDatabase', () => ({
   normalizeBackupDatabase: async () => {},
   withBackupDatabase: async () => {},
 }));
-jest.mock('@/backend/services/file/fileHash', () => ({ hashLocalFile: jest.fn() }));
+jest.mock('@/backend/services/file/hash', () => ({ hashLocalFile: jest.fn() }));
 jest.mock('../backupArchive', () => ({
   ...jest.requireActual<typeof import('../backupArchive')>('../backupArchive'),
   packBackup: jest.fn(),
@@ -152,7 +152,7 @@ test('keeps a fixed two-pass byte scale across hashing and packing with percenta
   jest
     .mocked(packBackup)
     .mockImplementation(async (_root, manifest, _output, _signal, progress) => {
-      expect(manifest.formatVersion).toBe(3);
+      expect(manifest.formatVersion).toBe(4);
       expect(manifest.entries.map(({ size }) => size)).toEqual([64 * 1024, 192 * 1024]);
       const before = states.length;
       for (const done of [0, 0, 1]) progress(done, payloadBytes);

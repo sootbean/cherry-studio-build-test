@@ -3,6 +3,7 @@ import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/d
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
 import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
@@ -155,6 +156,58 @@ test('retains admission rejection codes through log persistence and export witho
   expect(JSON.stringify(exported)).not.toMatch(/private|stack|view/);
 });
 
+test('records allowlisted attachment.issue.code on AgentProtocolError traces and logs without filenames or ids', () => {
+  const error = new AgentProtocolError({
+    code: 'ATTACHMENT_INVALID',
+    message: 'Attachment "private-recording.mp3" has unsupported media type.',
+    retryable: false,
+    attachmentIssue: {
+      code: 'unsupported-type',
+      fileEntryId: '11111111-1111-4111-8111-111111111111',
+      name: 'private-recording.mp3',
+      limit: 1024,
+    },
+  });
+  const attrs = traceErrorAttributes(error);
+  expect(attrs).toEqual({
+    'error.type': 'AgentProtocolError',
+    'error.code': 'ATTACHMENT_INVALID',
+    'error.retryable': false,
+    'attachment.issue.code': 'unsupported-type',
+  });
+  expect(
+    projectDiagnosticTrace({ ...trace, name: 'ai.admission', attributes: attrs })?.attributes,
+  ).toEqual(attrs);
+  const persisted = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { operation: 'ai.admission', error },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    operation: 'ai.admission',
+    ...attrs,
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(/private|recording|11111111|1024/);
+
+  expect(sanitizeTraceAttributes({ 'attachment.issue.code': 'unknown-issue-code' })).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      name: 'ai.admission',
+      attributes: {
+        'error.type': 'AgentProtocolError',
+        'error.code': 'ATTACHMENT_INVALID',
+        'attachment.issue.code': 'unknown-issue-code',
+      },
+    })?.attributes,
+  ).toEqual({
+    'error.type': 'AgentProtocolError',
+    'error.code': 'ATTACHMENT_INVALID',
+  });
+});
+
 test('retains useful error facts without free text, credentials, payloads or stack traces', () => {
   const error = Object.assign(
     new PluginError('quota', 'private upstream response', { statusCode: 429 }),
@@ -196,25 +249,22 @@ test('retains useful error facts without free text, credentials, payloads or sta
 });
 
 test.each([
-  ['DeepSeek import failed', { phase: 'link', code: 'share-link' }],
-  ['DeepSeek import failed', { phase: 'download', code: 'download', statusCode: 403 }],
-  [
-    'DeepSeek import failed',
-    { phase: 'archive', code: 'invalid', reasonCode: 'missing-directory' },
-  ],
-  ['DeepSeek import skipped archive entries', { phase: 'archive', skippedEntries: 2 }],
-  [
-    'DeepSeek import completed with skips',
-    { importedConversations: 9, skippedConversations: 1, missingAttachments: 3 },
-  ],
-])('exports the fixed %s summary without the link, filename or chat content', (message, facts) => {
-  const raw = createLogRecord('warn', message, 'DeepseekImport', {}, [
+  ['info', 'completed'],
+  ['info', 'cancelled'],
+  ['warn', 'failed'],
+] as const)('exports only the %s import summary for %s', (level, outcome) => {
+  const facts = { operation: 'claude', outcome, durationMs: 1234 };
+  const raw = createLogRecord(level, 'Conversation import', 'ConversationImport', {}, [
     { ...facts, url: 'private-signed-link', filename: 'private.zip', body: 'private chat' },
   ]);
   const persisted = projectDiagnosticLog(raw);
   const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
-  expect(exported).toMatchObject({ module: 'DeepseekImport', message });
-  expect(exported?.facts).toMatchObject(facts);
+  expect(exported).toMatchObject({
+    module: 'ConversationImport',
+    message: 'Conversation import',
+    level,
+  });
+  expect(exported?.facts).toEqual(facts);
   expect(JSON.stringify(exported)).not.toContain('private');
 });
 
@@ -388,6 +438,7 @@ test('preserves request budgets and failure facts together through capture and a
     'runtime.name': 'pi-durable',
     'gen_ai.request.model': 'test-model',
     'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
     'error.provider.type': 'invalid_request_error',
     'error.provider.code': 'unsupported_parameter',
     'error.provider.param': 'max_tokens',
@@ -420,6 +471,7 @@ test('preserves request budgets and failure facts together through capture and a
     'gen_ai.request.estimated_input_tokens': 100,
     'gen_ai.request.max_tokens': 4096,
     'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
     'error.provider.code': 'unsupported_parameter',
     'http.status_code': 400,
     'error.retry_scope': 'automatic',
@@ -438,6 +490,7 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
       'gen_ai.request.message_roles': 'user|private',
       'error.provider.param': 'private_field',
       'cherry.gateway.request_id': 'client-request-1',
+      'cherry.usage.request_id': 'private-value',
       'error.retry_scope': 'user',
       'gen_ai.request.estimated_input_tokens': 'private-value',
       'gen_ai.request.max_tokens': -1,
@@ -849,6 +902,50 @@ test('retains Alipay checkout diagnostic facts through persistence and export wh
   );
 });
 
+test('retains WeChat Pay checkout diagnostic facts through persistence and export while dropping payment secrets', () => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'WeChat Pay checkout failed', 'WechatCheckout', {}, [
+      {
+        serviceName: 'WechatCheckout',
+        operation: 'wechat.launch',
+        phase: 'invoke_sdk',
+        reasonCode: 'sdk_failed',
+        code: 'WECHAT_LAUNCH_FAILED',
+        outcome: 'err_neg_1',
+        status: 200,
+        requestId: 'req-wechat-1',
+        app_pay: { prepayid: 'secret-prepay', sign: 'secret-sign' },
+        app_entrust: {
+          pre_entrustweb_id: 'secret-entrust-id',
+          miniprogram_path: 'pages/index/index?pre_entrustweb_id=secret-entrust-id',
+        },
+        prepayid: 'secret-prepay',
+        pre_entrustweb_id: 'secret-entrust-id',
+        miniprogram_path: 'pages/index/index?secret=1',
+        sign: 'secret-sign',
+        id: 'secret-wechat-purchase',
+      },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    serviceName: 'WechatCheckout',
+    operation: 'wechat.launch',
+    phase: 'invoke_sdk',
+    reasonCode: 'sdk_failed',
+    code: 'WECHAT_LAUNCH_FAILED',
+    'error.code': 'WECHAT_LAUNCH_FAILED',
+    outcome: 'err_neg_1',
+    status: 200,
+    'http.status_code': 200,
+    requestId: 'req-wechat-1',
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(
+    /secret-prepay|secret-entrust-id|secret-sign|secret-wechat-purchase|app_pay|app_entrust|prepayid|pre_entrustweb_id|miniprogram_path|"id"/,
+  );
+});
+
 test.each([
   ['APK installation package validation failed', 'apk.install', 'incompatiblePackage'],
   ['APK update transfer failed', 'apk.download', 'verification'],
@@ -917,6 +1014,44 @@ test('projects value-free error.schema.issue facts through trace and log boundar
   ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
 });
 
+test('records allowlisted ProviderAccountError reason, detail, and statusCode while dropping private values', () => {
+  const error = new ProviderAccountError('configuration', {
+    detail: 'model_not_in_account',
+    statusCode: 403,
+  });
+  const attrs = traceErrorAttributes(error);
+  expect(attrs).toEqual({
+    'error.type': 'ProviderAccountError',
+    'provider_account.error.reason': 'configuration',
+    'provider_account.error.detail': 'model_not_in_account',
+    'http.status_code': 403,
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: attrs })?.attributes).toEqual(attrs);
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { error, operation: 'ai.resolve' },
+    ]),
+  );
+  expect(log?.facts).toMatchObject(attrs);
+
+  expect(
+    sanitizeTraceAttributes({
+      'provider_account.error.reason': 'Bearer secret',
+      'provider_account.error.detail': 'user@example.com',
+    }),
+  ).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      attributes: {
+        'error.type': 'ProviderAccountError',
+        'provider_account.error.reason': 'unknown-reason',
+        'provider_account.error.detail': 'private-detail',
+      },
+    })?.attributes,
+  ).toEqual({ 'error.type': 'ProviderAccountError' });
+});
+
 test.each([
   'missing-file',
   'too-large',
@@ -927,7 +1062,7 @@ test.each([
   'rate-limited',
 ] as const)('persists and re-exports DeepSeek import reasonCode %s', (reasonCode) => {
   const persisted = projectDiagnosticLog(
-    createLogRecord('warn', 'DeepSeek import failed', 'DeepseekImport', {}, [
+    createLogRecord('warn', 'DeepSeek import failed', 'DeepSeekImport', {}, [
       { phase: 'conversation', code: 'invalid', reasonCode, skippedConversations: 2 },
     ]),
   );
@@ -972,4 +1107,132 @@ test('retains model limit provenance and output budget diagnostics through sanit
       attributes: invalidAttributes,
     })?.attributes,
   ).toEqual({});
+});
+
+test('retains JobRuntime failure messages and operation metadata without private fields', () => {
+  const error = Object.assign(new Error('private SQL text'), { code: 'ERR_INTERNAL_SQLITE_ERROR' });
+  const raw = createLogRecord('error', 'pump loop failed', 'JobRuntime', {}, [
+    { error, operation: 'job.pump', prompt: 'private prompt' },
+  ]);
+  const projected = projectDiagnosticLog({ ...raw, environment: { profileId: 'local' } });
+  const exported = projectDiagnosticLine(
+    { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(projected)) },
+    'logs',
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
+  );
+  if (!exported || exported === 'malformed') throw new Error('Expected JobRuntime log metadata');
+  const roundTripped = JSON.parse(new TextDecoder().decode(exported.data));
+  expect(roundTripped).toMatchObject({
+    level: 'error',
+    module: 'JobRuntime',
+    message: 'pump loop failed',
+    facts: {
+      operation: 'job.pump',
+      'error.type': 'Error',
+      'error.code': 'ERR_INTERNAL_SQLITE_ERROR',
+    },
+  });
+  expect(JSON.stringify(roundTripped)).not.toMatch(/private|SQL text/);
+  expect(projectDiagnosticLog({ ...raw, level: 'info' })).toBeUndefined();
+});
+
+test('retains iOS continued processing and Live Activity lifecycle metadata without private fields', () => {
+  const continuedRaw = createLogRecord(
+    'info',
+    'Continued processing state changed',
+    'IosBackgroundExecution',
+    {},
+    [
+      {
+        operation: 'background.continued_processing',
+        outcome: 'active',
+        deepLinkUrl: 'cherrystudio://private-session',
+        title: 'private chat title',
+      },
+    ],
+  );
+  const continued = projectDiagnosticLog(continuedRaw);
+  expect(continued).toMatchObject({
+    level: 'info',
+    module: 'IosBackgroundExecution',
+    message: 'Continued processing state changed',
+    facts: {
+      operation: 'background.continued_processing',
+      outcome: 'active',
+    },
+  });
+  expect(JSON.stringify(continued)).not.toMatch(/private|cherrystudio/);
+
+  const expired = projectDiagnosticLog(
+    createLogRecord('info', 'Continued processing expired', 'IosBackgroundExecution', {}, [
+      {
+        operation: 'background.continued_processing',
+        reasonCode: 'continued-processing-expired',
+      },
+    ]),
+  );
+  expect(expired).toMatchObject({
+    level: 'info',
+    module: 'IosBackgroundExecution',
+    message: 'Continued processing expired',
+    facts: {
+      operation: 'background.continued_processing',
+      reasonCode: 'continued-processing-expired',
+    },
+  });
+
+  const liveActivityRaw = createLogRecord(
+    'info',
+    'Live Activity lifecycle',
+    'LiveActivityPresenter',
+    {},
+    [
+      {
+        operation: 'background.live_activity.end',
+        outcome: 'deferred',
+        phase: 'failed',
+        deepLinkUrl: 'cherrystudio://private-session',
+      },
+    ],
+  );
+  const persisted = projectDiagnosticLog({
+    ...liveActivityRaw,
+    environment: { profileId: 'local' },
+  });
+  const exported = projectDiagnosticLine(
+    { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(persisted)) },
+    'logs',
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
+  );
+  if (!exported || exported === 'malformed') throw new Error('Expected Live Activity metadata');
+  const liveActivity = JSON.parse(new TextDecoder().decode(exported.data));
+  expect(liveActivity).toMatchObject({
+    level: 'info',
+    module: 'LiveActivityPresenter',
+    message: 'Live Activity lifecycle',
+    facts: {
+      operation: 'background.live_activity.end',
+      outcome: 'deferred',
+      phase: 'failed',
+    },
+  });
+  expect(JSON.stringify(liveActivity)).not.toMatch(/private|cherrystudio/);
+  expect(projectDiagnosticLog({ ...liveActivityRaw, module: 'UnlistedModule' })).toBeUndefined();
+
+  for (const [level, module, message] of [
+    ['warn', 'BackgroundActivity', 'Background activity failed to start'],
+    ['warn', 'BackgroundActivity', 'Background activity cleanup failed'],
+    ['error', 'IosBackgroundExecution', 'Background execution cleanup failed'],
+  ] as const) {
+    const projected = projectDiagnosticLog(
+      createLogRecord(level, message, module, {}, [new Error('private native error')]),
+    );
+    expect(projected).toMatchObject({
+      level,
+      module,
+      message,
+      facts: { 'error.type': 'Error' },
+    });
+    expect(JSON.stringify(projected)).not.toMatch(/private native error/);
+  }
 });

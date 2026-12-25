@@ -73,7 +73,7 @@ historical UI remains understandable after configuration changes.
 
 Every system capability has a stable `ToolRef` whose `capabilityId` doubles as its provider alias,
 which is unambiguous because the catalog is Cherry-owned and collision-free.
-`src/shared/data/types/builtInTool.ts` is the single catalog consumed by the Host. Its descriptors
+`src/shared/data/builtInTools/catalog/index.ts` is the single catalog consumed by the Host. Its descriptors
 own platform, permission, application-configuration, base approval and auto-approval eligibility.
 The Agent editor cannot change the base policies; its approval preference only changes whether
 effective `ask` calls show an interactive prompt. `generate_image` is never
@@ -199,11 +199,22 @@ functions: every target must still exist in the current authorized catalog.
 MCP capabilities and built-in tools marked `deferred` (workspace search/folder creation, file-library
 search/read/management, Skill creation/installation/adaptation/inventory, Office operations, Health,
 Reminders, Calendar, Location, SSH, desktop dispatch, HTTP requests, file downloads, image
-generation, and Agent/MCP management) register as upstream `deferred` tools. Core file tools
-(`read_file`, `write_file`, `edit_file`, `search_file_content`, `list_workspace`,
-`transcribe_audio`), web search/fetch, `run_js`, `ask_user_question`, `load_workflow`, and bound
-Skill readers remain directly exposed. The system prompt's Tools On Demand section names each
-deferred built-in tool of the turn, because the model searches only for names it knows exist. Upstream `tool_search`
+generation, and Agent/MCP management) register as upstream `deferred` tools. Web search/fetch, `ask_user_question` and
+`load_workflow` stay direct when available. For ordinary standard-mode text turns without a
+workspace, files, a selected Skill or a loaded workflow, file operations, bound Skill file readers
+and JavaScript execution are discoverable on demand. Attachments, active resource contexts,
+delegation and explicit priming retain the normal catalog. This choice uses turn metadata and
+never matches words in the request. Pi renders detailed resource guidance when the corresponding
+tool is present on the model's current request. The system prompt lists deferred names, including
+the provider's `codemode` name for JavaScript.
+
+When browsing is allowed, `browser_open` is directly visible and requires approval. Its optional
+initial scroll and transfer of control can share that approval. A successful open offers
+`browser_use` from the authorized catalog for further actions. A failed open or denial cannot
+offer it. Page content cannot request tool exposure. Handback reads the current viewport before
+the tool returns and further actions still check session ownership and control.
+
+Upstream `tool_search`
 ranks names, descriptions and parameter metadata with BM25, then loads matching real tools for the next model
 request through `control.addTools`. The default result limit is eight; the query must be nonempty.
 Loaded tools remain available in that Pi conversation, including after compaction, so the prompt
@@ -231,10 +242,8 @@ The initial prompt retains plugin capability overviews, critical constraints, an
 rules. Complete plugin guides enter trusted system context through read-only `load_workflow`, and a
 connection's tools are refused before approval until its guide is present. Loading ends its tool
 round; dependent actions are planned only after the next request supplies the complete instructions.
-Loaded guides remain for later turns of the Session. Questions and Skill readers remain directly
-exposed so clarification and workflow loading do not require a discovery round. Their concise
-descriptions preserve invocation and pagination rules; full Skill routing metadata retains the
-existing catalog budget.
+Loaded guides remain for later turns of the Session. Questions and workflow loading need no discovery round.
+Skill routing metadata retains the existing catalog budget.
 
 Before every continuation of the model loop, Pi recalculates the complete live context including
 the assistant tool request and every tool result. If the next request cannot retain the output and
@@ -783,9 +792,20 @@ extensions return `unsupported_file_format` before storage. Text source files an
 
 Creating an occupied workspace path fails. For `append` or `overwrite`, supply both
 `base_file_entry_id` and `base_revision` from the same read or saved result. Keep any directory
-prefix when reusing the saved filename. Without a workspace the root permits duplicate names.
-Only `append` to a text draft granted in this turn is allowed there after creation, even when
-the first write was empty. It checks the id, filename, root membership and revision.
+prefix when reusing the saved filename. Repeating a create write to the same filename in a single
+turn updates that turn's draft in place (`draft_updated`) instead of creating duplicates; draft
+identity is derived live from the turn's granted draft ids and re-verified against the file library
+so mid-turn approvals, directory renames, and "Save to Library" actions stay safe. Without a
+workspace, creating a file whose name matches a unique active root file authorized in the
+conversation advances a new version on that logical file (returning `sourceFileEntryId` and
+`previousRevision`) instead of creating a duplicate root entry; ambiguous duplicate names create a
+fresh file. Set `save_to_library: false` for intermediate or scratch source files (such as MiniApp
+sources before `mini_app_pack`) to create a conversation-only entry (`library_file_id = null`) that
+stays accessible to `read_file`, `edit_file`, same-turn `append`, and packing tools without
+appearing in the File Library. Segmented writes isolate library and conversation-only staging
+directories and inherit `save_to_library: false` once started on `part: 1`. Only `append` to a text
+draft granted in this turn is allowed at root after creation, even when the first write was empty.
+It checks the id, filename, storage target (`library_file_id`), root membership and revision.
 
 For a new CSV or TSV created in one call, set `line_ending` to `lf` or `crlf` only when a
 specific record separator is requested. Omitting it preserves all bytes. Conversion keeps breaks

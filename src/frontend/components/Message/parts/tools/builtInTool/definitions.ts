@@ -1,7 +1,7 @@
 import {
   isBuiltInToolTitleName,
   type BuiltInToolTitleName,
-} from '@/shared/data/types/builtInToolTitles';
+} from '@/shared/data/builtInTools/titles';
 
 export type BuiltInToolIconName =
   | 'calendar'
@@ -89,7 +89,12 @@ export const builtInToolIconNames = {
   read_file: 'fileText',
   search_file_content: 'fileText',
   write_file: 'fileText',
+  mini_app_pack: 'code',
+  mini_app_read: 'fileText',
   transcribe_audio: 'fileText',
+  browser_open: 'web',
+  browser_use: 'web',
+  browser_capture: 'web',
   download_file: 'fileText',
   generate_image: 'image',
   web_search: 'web',
@@ -100,10 +105,12 @@ export const builtInToolIconNames = {
 } as const satisfies Record<BuiltInToolTitleName, BuiltInToolIconName>;
 
 export type BuiltInToolRendererKind =
+  | 'browser'
   | 'agentMutation'
   | 'editFile'
   | 'generateImage'
   | 'generic'
+  | 'miniAppPack'
   | 'readFile'
   | 'runJs'
   | 'skill'
@@ -134,12 +141,16 @@ const BUILT_IN_TOOL_SPECIAL_PRESENTATIONS: Partial<
   install_skill: { renderer: 'skill' },
   adapt_skill: { renderer: 'skill', placement: 'bodyOnOutput' },
   write_file: { renderer: 'writeFile' },
+  mini_app_pack: { renderer: 'miniAppPack', placement: 'bodyOnOutput' },
   edit_file: { renderer: 'editFile' },
   read_file: { renderer: 'readFile' },
   transcribe_audio: { renderer: 'transcribeAudio' },
   run_js: { renderer: 'runJs' },
   codemode: { renderer: 'runJs' },
   run_office_script: { renderer: 'runJs' },
+  browser_open: { renderer: 'browser' },
+  browser_use: { renderer: 'browser' },
+  browser_capture: { renderer: 'browser' },
   ssh_execute: { renderer: 'sshExecute' },
   generate_image: { renderer: 'generateImage', placement: 'bodyWhileGenerating' },
   ask_user_question: { renderer: 'userQuestion', placement: 'body' },

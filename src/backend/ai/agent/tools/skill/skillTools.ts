@@ -10,7 +10,7 @@
 
 import * as z from 'zod';
 
-import { decodeUtf8, type BuiltInSkillOffer } from '@/backend/services/skill';
+import { decodeUtf8, type BuiltInSkillOffer } from '@/backend/services/skills';
 import type { AgentUserAnswer } from '@/shared/contracts/agent';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
@@ -23,12 +23,8 @@ import type { AppLanguage } from '@/shared/utils/languages';
 import { skillInstructionSection } from '../../host/skillInstructions';
 import type { SkillInstructionBudget, SkillTurnEntry, SkillTurnScope } from '../../host/skillScope';
 import type { RuntimeTool, RuntimeToolCall, RuntimeToolResult } from '../../runtime';
-import type { AskUserQuestion } from '../askUserQuestionTool';
-import {
-  lineWindow,
-  READ_FILE_DEFAULT_LINE_LIMIT,
-  READ_FILE_MAX_LINE_LIMIT,
-} from '../readFileTool';
+import type { AskUserQuestion } from '../askUserQuestion';
+import { lineWindow, READ_FILE_DEFAULT_LINE_LIMIT, READ_FILE_MAX_LINE_LIMIT } from '../file/read';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
 import { builtInSkillQuestion } from './builtInSkillQuestion';
 import { createSkillAdaptationTool, type SkillAdaptationToolOptions } from './skillAdaptationTool';
@@ -106,6 +102,15 @@ function skipSuggestion(answers?: AgentUserAnswer[]): RuntimeToolResult {
   };
 }
 
+export type SkillToolsExposure = {
+  /** True when the turn has model-invocable Skills or a built-in Skill offer. */
+  hasDiscoverableSkills?: boolean;
+  /** True when the prompt Skill catalog was truncated and pagination is needed. */
+  catalogTruncated?: boolean;
+  /** True when at least one Skill is already selected or active in this turn. */
+  hasActiveSkills?: boolean;
+};
+
 export function createSkillTools(
   scope: SkillTurnScope,
   options: {
@@ -113,11 +118,15 @@ export function createSkillTools(
     explicitSkillIds?: readonly string[];
     adaptation?: SkillAdaptationToolOptions;
     suggestions?: readonly BuiltInConsent[];
+    exposure?: SkillToolsExposure;
   } = {},
 ): RuntimeTool[] {
   const budget: SkillInstructionBudget = options.budget ?? new Map();
   const explicit = new Set(options.explicitSkillIds);
   const loading = new Map<string, Promise<RuntimeToolResult>>();
+  const deferListLocal = options.exposure ? !options.exposure.catalogTruncated : undefined;
+  const deferLoadSkill = options.exposure ? !options.exposure.hasDiscoverableSkills : undefined;
+  const deferSkillFiles = options.exposure ? !options.exposure.hasActiveSkills : undefined;
 
   function isLoaded(entry: SkillTurnEntry) {
     return budget.get(entry.id)?.contentHash === entry.contentHash;
@@ -199,7 +208,12 @@ export function createSkillTools(
     const characters = [...instructions].length;
     if (!canReplace(entry.id, characters)) return budgetExceeded();
     budget.set(entry.id, { characters, contentHash: entry.contentHash });
-    return { value, instructions: skillInstructionSection(entry, instructions), artifacts: [] };
+    return {
+      value,
+      instructions: skillInstructionSection(entry, instructions),
+      addTools: [LIST_SKILL_FILES_TOOL_NAME, READ_SKILL_FILE_TOOL_NAME],
+      artifacts: [],
+    };
   }
 
   function resolve(skillId: string): SkillTurnEntry | RuntimeToolResult {
@@ -243,10 +257,11 @@ export function createSkillTools(
       providerName: LIST_LOCAL_SKILLS_TOOL_NAME,
       displayName: 'List Skills',
       description:
-        'List this Agent’s enabled, bound, readable Skills with full descriptions, without keyword filtering. For this Agent’s complete inventory/counts use include_manual: true and total; otherwise manual-only packages are excluded. To list the app’s entire installed library, including disabled or unbound Skills, discover list_installed_skills instead. automaticTotal counts model-invocable Skills; returned counts this page. Follow nextCursor with the same include_manual until null before reporting completeness or no match. Compare task fit across languages, then call load_skill. Listing manual-only metadata does not authorize loading it.',
+        'List this Agent’s enabled, bound, readable Skills without keyword filtering. Pass include_manual: true for complete counts/inventory (does not authorize loading manual-only Skills); use list_installed_skills for the app’s full library. Follow nextCursor with the same include_manual until null before reporting completeness or no match.',
       inputSchema: toRuntimeInputSchema(listInputSchema),
       approval: 'auto',
       effect: 'read',
+      ...(deferListLocal !== undefined ? { deferred: deferListLocal } : {}),
       async execute({ input }) {
         const parsed = listInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
@@ -272,10 +287,11 @@ export function createSkillTools(
       providerName: LOAD_SKILL_TOOL_NAME,
       displayName: 'Read Skill',
       description:
-        'Load a matching Skill’s full SKILL.md into system context; the reply is a receipt with resource paths. Call directly with skill_id, without tool search or filesystem paths. Follow the loaded workflow. Already active or explicitly selected instructions need no reload; repeat only to recover missing instructions, at no extra active-instruction budget. Grants no tools or permissions.',
+        'Load a matching Skill’s full SKILL.md into system context; returns a receipt with resource paths and exposes list_skill_files/read_skill_file. Call with skill_id from the catalog or built-in offer. Already active Skills need no reload unless recovering missing instructions. Grants no tools or permissions.',
       inputSchema: toRuntimeInputSchema(loadInputSchema),
       approval: 'auto',
       effect: 'read',
+      ...(deferLoadSkill !== undefined ? { deferred: deferLoadSkill } : {}),
       async execute(call) {
         const { input, signal } = call;
         const parsed = loadInputSchema.safeParse(input);
@@ -306,6 +322,7 @@ export function createSkillTools(
       inputSchema: toRuntimeInputSchema(listFilesInputSchema),
       approval: 'auto',
       effect: 'read',
+      ...(deferSkillFiles !== undefined ? { deferred: deferSkillFiles } : {}),
       async execute({ input }) {
         const parsed = listFilesInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
@@ -326,6 +343,7 @@ export function createSkillTools(
       inputSchema: toRuntimeInputSchema(readFileInputSchema),
       approval: 'auto',
       effect: 'read',
+      ...(deferSkillFiles !== undefined ? { deferred: deferSkillFiles } : {}),
       async execute({ input, signal }): Promise<RuntimeToolResult> {
         const parsed = readFileInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);

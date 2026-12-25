@@ -3,7 +3,7 @@ import { convertUint8ArrayToBase64 } from '@ai-sdk/provider-utils';
 import {
   prepareFileAttachments,
   type PrepareFileAttachmentsInput,
-} from '@/backend/services/file/prepareFileAttachments';
+} from '@/backend/services/file/attachments';
 
 import type { RuntimeDocumentAttachmentPart, RuntimeTextAttachmentPart } from '../runtime';
 
@@ -27,7 +27,7 @@ export async function resolveManagedContentAttachments(
       result.set(id, {
         ...metadata,
         type: 'text-attachment',
-        text: 'Audio recording attached as a file reference. Audio bytes have not been sent to the model. If transcribe_audio is available, use it and then read_file to access the generated transcript. Otherwise ask the user to transcribe it from the audio file menu after configuring audio-file transcription in Voice settings.',
+        text: 'Audio recording attached as a file reference. Audio bytes have not been sent to the model. If transcribe_audio is available (load via tool_search if not offered), use it and then read_file to access the generated transcript. Otherwise ask the user to transcribe it from the audio file menu after configuring audio-file transcription in Voice settings.',
         truncated: false,
       });
       continue;

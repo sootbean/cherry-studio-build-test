@@ -2,7 +2,7 @@ import { VoiceError } from '@/shared/contracts/voice';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import type { RuntimeTool } from '../../runtime';
-import { createTranscribeAudioTool } from '../transcribeAudioTool';
+import { createTranscribeAudioTool } from '../transcribeAudio';
 
 const sourceId = '00000000-0000-7000-8000-000000000001';
 const transcript = FileEntrySchema.parse({
@@ -49,6 +49,7 @@ test('returns a managed artifact for read_file without returning audio or transc
     { folderId, resolveRead: async () => sourceId },
     'deepseek',
   );
+  expect(tool.deferred).toBe(true);
   expect(tool.description).toContain('sent to DeepSeek');
   const result = await execute(tool);
   expect(voice.transcribeAudio).toHaveBeenCalledWith(

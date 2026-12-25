@@ -12,6 +12,7 @@ import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { DbService } from '@/backend/data/db/DbService';
 import { createTestDb, replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import { readAgentSessionToolOutputAsync } from '@/backend/data/services/utils/agentSessionMessageParts';
+import { clearAutoModelChoicesForIdentity } from '@/backend/services/cloud/clearAutoModelChoices';
 import type {
   AgentErrorView,
   AgentInferenceSnapshotV1,
@@ -1569,10 +1570,8 @@ describe('SqliteAgentSessionStore conformance', () => {
     expect(await store.getMessage(fork.session.id, uncopiedId)).toBeNull();
     expect(
       harness.raw
-        .prepare(
-          'SELECT rowid FROM agent_session_message_fts WHERE agent_session_message_fts MATCH ?',
-        )
-        .all('quoteOnlyNeedle'),
+        .prepare('SELECT rowid FROM agent_session_message_fts WHERE searchable_text LIKE ?')
+        .all('%quoteOnlyNeedle%'),
     ).toHaveLength(0);
   });
 
@@ -2797,10 +2796,11 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       ]);
       parentId = id;
     }
+    // Query the posting directly so a stale entry cannot disappear behind a content-table join.
     const matches = () =>
       raw
         .prepare(
-          "SELECT count(*) AS count FROM agent_session_message_fts WHERE agent_session_message_fts MATCH 'deepdelete'",
+          "SELECT count(*) AS count FROM agent_session_message_fts WHERE agent_session_message_fts MATCH 'eep'",
         )
         .get();
     expect(matches()).toEqual({ count: 1100 });
@@ -3021,19 +3021,10 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       runtimeStats: { runtimeTiming: terminalTiming() },
     });
 
-    const search = (term: string) =>
-      raw
-        .prepare(
-          `SELECT m.id FROM agent_session_message m
-           JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
-           WHERE agent_session_message_fts MATCH ?`,
-        )
-        .all(term) as { id: string }[];
-
-    expect(search('sailboat').map((row) => row.id)).toEqual([reserved.userMessage.id]);
-    expect(search('harbor').map((row) => row.id)).toEqual([reserved.assistantMessage.id]);
+    expect(indexedMessageIds(raw, 'sailboat')).toEqual([reserved.userMessage.id]);
+    expect(indexedMessageIds(raw, 'harbor')).toEqual([reserved.assistantMessage.id]);
     // Reasoning stays out of the search index by design.
-    expect(search('hidden')).toEqual([]);
+    expect(indexedMessageIds(raw, 'hidden')).toEqual([]);
   });
 
   test('FTS indexes streamed text once, when the row settles', async () => {
@@ -3041,14 +3032,6 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     if (!raw) throw new Error('sqlite harness provides raw access');
     const agentId = await harness.makeAgentId();
     const session = await harness.createEmptySession({ agentId });
-    const search = (term: string) =>
-      raw
-        .prepare(
-          `SELECT m.id FROM agent_session_message m
-           JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
-           WHERE agent_session_message_fts MATCH ?`,
-        )
-        .all(term) as { id: string }[];
     const streamingParts = [
       { id: 't-1', type: 'text', text: 'emerald harbor', state: 'streaming' },
     ] as const;
@@ -3065,7 +3048,7 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     };
     writeStreamingRow(finalized.assistantMessage.id, streamingParts);
     // An unsettled snapshot is skipped by the update trigger.
-    expect(search('harbor')).toEqual([]);
+    expect(indexedMessageIds(raw, 'harbor')).toEqual([]);
     await store.finalizeAssistantMessage({
       assistantMessageId: finalized.assistantMessage.id,
       status: 'success',
@@ -3075,7 +3058,7 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       contextCheckpoint: null,
       runtimeStats: { runtimeTiming: terminalTiming() },
     });
-    expect(search('harbor').map((row) => row.id)).toEqual([finalized.assistantMessage.id]);
+    expect(indexedMessageIds(raw, 'harbor')).toEqual([finalized.assistantMessage.id]);
 
     // An interrupted settlement indexes the same way.
     const interrupted = await store.reserveSubmission({
@@ -3087,7 +3070,7 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     writeStreamingRow(interrupted.assistantMessage.id, [
       { id: 't-2', type: 'text', text: 'violet lantern', state: 'streaming' },
     ]);
-    expect(search('lantern')).toEqual([]);
+    expect(indexedMessageIds(raw, 'lantern')).toEqual([]);
     await store.finalizeAssistantMessage({
       assistantMessageId: interrupted.assistantMessage.id,
       status: 'interrupted',
@@ -3097,9 +3080,9 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       contextCheckpoint: null,
       runtimeStats: { runtimeTiming: terminalTiming() },
     });
-    expect(search('lantern').map((row) => row.id)).toEqual([interrupted.assistantMessage.id]);
+    expect(indexedMessageIds(raw, 'lantern')).toEqual([interrupted.assistantMessage.id]);
     // The earlier settled row keeps a single index entry.
-    expect(search('harbor').map((row) => row.id)).toEqual([finalized.assistantMessage.id]);
+    expect(indexedMessageIds(raw, 'harbor')).toEqual([finalized.assistantMessage.id]);
   });
 
   test('deleting a turn drops its rows from the search index and rewinds Session activity', async () => {
@@ -3118,22 +3101,13 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     const removed = await settleTurn(store, session.id, 'emerald harbor');
     expect(readActivity()).toBeGreaterThan(keptActivity);
 
-    const search = (term: string) =>
-      raw
-        .prepare(
-          `SELECT m.id FROM agent_session_message m
-           JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
-           WHERE agent_session_message_fts MATCH ?`,
-        )
-        .all(term)
-        .map((row) => (row as { id: string }).id);
-    expect(search('emerald')).toContain(removed.userMessage.id);
+    expect(indexedMessageIds(raw, 'emerald')).toContain(removed.userMessage.id);
 
     await store.deleteTurn({ sessionId: session.id, turnId: removed.turnId });
 
     // The AFTER DELETE trigger keeps FTS consistent without an explicit reindex.
-    expect(search('emerald')).toEqual([]);
-    expect(search('quantum')).toContain(kept.userMessage.id);
+    expect(indexedMessageIds(raw, 'emerald')).toEqual([]);
+    expect(indexedMessageIds(raw, 'quantum')).toContain(kept.userMessage.id);
     // Activity rewinds to the newest surviving row: a deleted turn is not
     // activity, and Session list ordering is recency.
     expect(readActivity()).toBe(keptActivity);
@@ -3308,10 +3282,10 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       .prepare(
         `SELECT m.session_id AS sessionId FROM agent_session_message m
          JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
-         WHERE agent_session_message_fts MATCH ?
+         WHERE fts.searchable_text LIKE ?
          ORDER BY m.created_at, m.id`,
       )
-      .all('harbor') as { sessionId: string }[];
+      .all('%harbor%') as { sessionId: string }[];
     expect(matches.map((row) => row.sessionId).sort()).toEqual(
       [source.id, result.session.id].sort(),
     );
@@ -3491,6 +3465,17 @@ describe('SqliteAgentSessionStore database guarantees', () => {
     expect(assistant?.inferenceSnapshot).toEqual(reserved.assistantMessage.inferenceSnapshot);
   });
 });
+
+function indexedMessageIds(raw: DatabaseSync, term: string) {
+  return raw
+    .prepare(
+      `SELECT m.id FROM agent_session_message m
+       JOIN agent_session_message_fts fts ON m.fts_rowid = fts.rowid
+       WHERE fts.searchable_text LIKE ?`,
+    )
+    .all(`%${term}%`)
+    .map((row) => row.id);
+}
 
 function messageIds() {
   return { userMessageId: uuidv7(), assistantMessageId: uuidv7() };
@@ -4050,6 +4035,108 @@ describe('SqliteAgentSessionStore message tree', () => {
         signal: aborted.signal,
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  test('persists and clears session autoModelChoice and updates resolved model on finalizeAssistantMessage', async () => {
+    const resolvedModelId = 'mock-provider::resolved-model' as const;
+    harness.seedModel(resolvedModelId);
+
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+
+    const choice = { identityKey: 'account-a', modelId: 'resolved-model', version: 'plan/p1/4' };
+
+    const reserved = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId,
+      userParts: [{ id: 'input-auto', type: 'text', text: 'Auto question', state: 'done' }],
+    });
+
+    const updatedSnapshot: AgentInferenceSnapshotV1 = {
+      ...INFERENCE_SNAPSHOT,
+      model: {
+        uniqueModelId: resolvedModelId,
+        providerId: 'mock-provider',
+        modelId: 'resolved-model',
+        name: 'Resolved Model',
+      },
+    };
+    const completion: FinalizeAssistantMessageInput = {
+      assistantMessageId: reserved.assistantMessage.id,
+      turnId: reserved.turnId,
+      status: 'success',
+      parts: [{ id: 'reply-auto', type: 'text', text: 'Resolved answer', state: 'done' }],
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+      modelId: resolvedModelId,
+      inferenceSnapshot: updatedSnapshot,
+    };
+    harness.raw
+      .exec(`CREATE TRIGGER reject_choice BEFORE UPDATE OF auto_model_choice ON agent_session
+      BEGIN SELECT RAISE(ABORT, 'cannot set choice'); END;`);
+    await expect(
+      store.finalizeAssistantMessage({ ...completion, autoModelChoice: choice }),
+    ).rejects.toThrow();
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+    expect(await store.getMessage(sessionId, reserved.assistantMessage.id)).not.toMatchObject({
+      status: 'success',
+    });
+    harness.raw.exec('DROP TRIGGER reject_choice');
+    const finalized = await store.finalizeAssistantMessage({
+      ...completion,
+      autoModelChoice: choice,
+    });
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toEqual(choice);
+    expect(finalized.modelId).toBe(resolvedModelId);
+    expect(finalized.inferenceSnapshot).toEqual({
+      status: 'supported',
+      snapshot: updatedSnapshot,
+    });
+
+    await store.finalizeAssistantMessage(completion);
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toEqual(choice);
+    await store.finalizeAssistantMessage({ ...completion, autoModelChoice: null });
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+  });
+
+  test('clears only the withdrawn identity without changing session activity', async () => {
+    // Verify shared clearAutoModelChoicesForIdentity helper directly against a migrated database.
+    const helperSqlite = new DatabaseSync(':memory:');
+    try {
+      const { dbService } = createTestDb(helperSqlite);
+      const now = Date.now();
+      helperSqlite.exec(`
+        INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at)
+        VALUES ('mock-provider', 'Mock', 'a0', ${now}, ${now});
+        INSERT INTO user_model (id, provider_id, model_id, name, preset_model_id, order_key, created_at, updated_at)
+        VALUES ('mock-provider::resolved-model', 'mock-provider', 'resolved-model', 'Resolved', 'resolved-model', 'a0', ${now}, ${now});
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('a1', 'Agent', 'a0', ${now}, ${now});
+        INSERT INTO agent_session (id, agent_id, name, auto_model_choice, last_activity_at, created_at, updated_at)
+        VALUES ('s1', 'a1', 'Session', '${JSON.stringify({ identityKey: 'account-a', modelId: 'resolved-model', version: 'plan/p1/4' })}', ${now}, ${now}, ${now});
+      `);
+      await dbService.withWriteTx((tx) => clearAutoModelChoicesForIdentity(tx, 'account-b'));
+
+      const preservedRow = helperSqlite
+        .prepare(
+          'SELECT auto_model_choice AS choice, updated_at AS updatedAt FROM agent_session WHERE id = ?',
+        )
+        .get('s1') as { choice: string | null; updatedAt: number };
+      expect(preservedRow.choice).not.toBeNull();
+      expect(preservedRow.updatedAt).toBe(now);
+
+      await dbService.withWriteTx((tx) => clearAutoModelChoicesForIdentity(tx, 'account-a'));
+      const row = helperSqlite
+        .prepare(
+          'SELECT auto_model_choice AS choice, updated_at AS updatedAt FROM agent_session WHERE id = ?',
+        )
+        .get('s1') as { choice: string | null; updatedAt: number };
+      expect(row).toEqual({ choice: null, updatedAt: now });
+    } finally {
+      helperSqlite.close();
+    }
   });
 
   test('subagents.findStart restores normalized delegation policy from settled receipt and fails closed without it', async () => {

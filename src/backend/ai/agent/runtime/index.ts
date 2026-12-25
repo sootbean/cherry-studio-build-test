@@ -1,6 +1,7 @@
 export type {
   DurableAgentRuntime,
   RuntimeConversationConfiguration,
+  RuntimePromptSection,
   RuntimeConversationEvent,
   RuntimeConversationSeed,
   RuntimeConversationSnapshot,
@@ -74,6 +75,7 @@ export type {
 } from './FakeRuntime';
 export {
   DURABLE_IMAGE_TOOL_NAME,
+  DURABLE_SUBAGENT_TOOL_NAMES,
   LANES_PER_SESSION,
   RuntimeCorruptLaneError,
   RuntimeToolDiscoveryError,

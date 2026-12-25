@@ -1,11 +1,12 @@
 import { BUILT_IN_SKILLS, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
 
-import type { BuiltInSkillOffer } from '@/backend/services/skill';
+import type { BuiltInSkillOffer } from '@/backend/services/skills';
 import type { AgentInputPart } from '@/shared/contracts/agent';
-import { OFFICE_AUTHORING_TOOL_NAMES } from '@/shared/data/types/builtInToolNames';
+import { OFFICE_AUTHORING_TOOL_NAMES } from '@/shared/data/builtInTools/names';
 
 import type { RuntimeTool } from '../runtime';
-import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
+import { WRITE_FILE_TOOL_NAME } from '../tools/file/write';
+import { MINI_APP_PACK_TOOL_NAME } from '../tools/miniApp/pack';
 
 type BuiltInRuntimeTool = RuntimeTool & {
   readonly ref: Extract<RuntimeTool['ref'], { source: 'builtin' }>;
@@ -17,7 +18,6 @@ function isEnabledBuiltInTool(tool: RuntimeTool): tool is BuiltInRuntimeTool {
 
 type BuiltInSkillOfferRule = {
   readonly suggestOn: (tool: BuiltInRuntimeTool) => boolean;
-  readonly advertiseOn?: (tool: BuiltInRuntimeTool) => boolean;
   readonly matchesInput?: (parts: readonly AgentInputPart[]) => boolean;
   readonly purpose: string;
 };
@@ -46,6 +46,12 @@ const BUILT_IN_SKILL_OFFERS = {
     purpose:
       'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.',
   },
+  'cherry-miniapp': {
+    suggestOn: (tool) =>
+      Boolean(tool.deferred && tool.ref.capabilityId === MINI_APP_PACK_TOOL_NAME),
+    purpose:
+      'an installable Cherry Studio MiniApp (.miniapp) package after the user explicitly asks for or chooses a MiniApp.',
+  },
 } as const satisfies Record<BuiltInSkillName, BuiltInSkillOfferRule>;
 
 export function canSuggestBuiltInSkill(tool: RuntimeTool, name: BuiltInSkillName): boolean {
@@ -69,9 +75,9 @@ export function withBuiltInSkillOffer(
     ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
     : '';
   const guidance = `Consider the optional ${BUILT_IN_SKILLS[offer.name].title} Skill only when creating or substantially redesigning ${rule.purpose} Prefer matching personal Skills.${personal} Only if none fits, load_skill with skill_id "${offer.id}" can offer it once. Do not ask separately. Skip reads, small edits and declined offers.`;
-  return tools.map((tool) => {
-    if (!isEnabledBuiltInTool(tool)) return tool;
-    const canAdvertise = rule.suggestOn(tool) || (rule.advertiseOn?.(tool) ?? false);
-    return canAdvertise ? { ...tool, description: `${tool.description} ${guidance}` } : tool;
-  });
+  return tools.map((tool) =>
+    isEnabledBuiltInTool(tool) && rule.suggestOn(tool)
+      ? { ...tool, description: `${tool.description} ${guidance}` }
+      : tool,
+  );
 }

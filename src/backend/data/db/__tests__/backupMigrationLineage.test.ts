@@ -192,6 +192,10 @@ test('restores a backup from before the Agent field alignment and upgrades its h
   const path = join(workDirectory, 'cherry.db');
   const legacy = createAppDatabase(path, legacyBundle());
   legacy.exec(`
+    DROP TABLE agent_session_message_fts;
+    CREATE VIRTUAL TABLE agent_session_message_fts USING fts5(
+      searchable_text, content='agent_session_message', content_rowid='fts_rowid', tokenize='trigram'
+    );
     INSERT INTO agent (id, name, order_key, tool_approval_mode, created_at, updated_at)
     VALUES ('agent', 'Agent', 'a0', 'default', 1, 1);
     INSERT INTO agent_session
@@ -246,6 +250,21 @@ test('restores a backup from before the Agent field alignment and upgrades its h
     expect(restored.prepare('SELECT count(*) AS count FROM __drizzle_migrations').get()).toEqual({
       count: currentBundle.journal.entries.length,
     });
+    expect(
+      restored
+        .prepare("SELECT sql FROM sqlite_master WHERE name = 'agent_session_message_fts'")
+        .get(),
+    ).toEqual({ sql: expect.stringContaining('detail=none') });
+    expect(
+      restored
+        .prepare(
+          "SELECT searchable_text FROM agent_session_message_fts WHERE searchable_text LIKE '%hello%'",
+        )
+        .all(),
+    ).toEqual([{ searchable_text: 'Hello' }]);
+    restored.exec(
+      "INSERT INTO agent_session_message_fts(agent_session_message_fts, rank) VALUES ('integrity-check', 1)",
+    );
     const row = restored.prepare('SELECT * FROM agent_session_message').get() as Record<
       string,
       number | string | null
@@ -440,7 +459,7 @@ test('rebuilds a standard copy, preserving known records and defaulting missing 
       restored
         .prepare(`
       SELECT id FROM agent_session_message
-      WHERE fts_rowid IN (SELECT rowid FROM agent_session_message_fts WHERE agent_session_message_fts MATCH 'restored')
+      WHERE fts_rowid IN (SELECT rowid FROM agent_session_message_fts WHERE searchable_text LIKE '%restored%')
     `)
         .all(),
     ).toEqual([{ id: 'message' }]);
@@ -691,7 +710,9 @@ test('upgrades a 0017 backup and copies the split parts and outputs on the next 
     expect(
       upgraded.prepare("SELECT pos, reply_id FROM agent_session_message WHERE id = 'answer'").get(),
     ).toEqual({ pos: 2, reply_id: 'question' });
-    expect(upgraded.prepare('SELECT last_pos FROM agent_session').get()).toEqual({ last_pos: 2 });
+    expect(upgraded.prepare('SELECT last_pos, auto_model_choice FROM agent_session').get()).toEqual(
+      { last_pos: 2, auto_model_choice: null },
+    );
     // Deleted positions are gaps. Subsequent backups preserve the high-water mark.
     upgraded.exec(
       "UPDATE agent_session SET last_pos = 8; UPDATE agent_session_message SET pos = 5 WHERE id = 'answer'",

@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { NAV_DESTINATION_IDS, type StaticNavTabId } from '../manifest';
 import { NavIcon } from '../NavIcon';
-import { NAV_DESTINATION_IDS, type NavTabId } from '../navRouteManifest';
 
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({}),
@@ -35,7 +35,7 @@ jest.mock('react-native-svg', () => {
 
 describe('NavIcon', () => {
   let renderer: ReactTestRenderer | undefined;
-  const tabIds = NAV_DESTINATION_IDS.filter((id): id is NavTabId => id !== 'settings');
+  const tabIds = NAV_DESTINATION_IDS.filter((id): id is StaticNavTabId => id !== 'settings');
 
   afterEach(() => {
     act(() => renderer?.unmount());

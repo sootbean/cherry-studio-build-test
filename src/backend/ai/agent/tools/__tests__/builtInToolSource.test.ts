@@ -1,21 +1,21 @@
-import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
-import { fileContent } from '@/backend/services/file/fileContent';
+import type { PreferenceService } from '@/backend/data/preference';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import { fileContent } from '@/backend/services/file';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
-import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
+import { WebSearchService } from '@/backend/services/webSearch';
+import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import {
   HEALTH_PERMISSION_SCOPES,
   type DevicePermissionScope,
   type SystemPermissionState,
-} from '@/shared/contracts';
-import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
+} from '@/shared/contracts/permissions';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
+import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/builtInTools/catalog';
 import {
   PreferenceDefaults,
   type PreferenceKeyType,
   type PreferenceSchema,
 } from '@/shared/data/preference';
-import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/types/builtInTool';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
@@ -23,14 +23,14 @@ import type { SshTarget } from '@/shared/data/types/ssh';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { managedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
-import type { AskUserQuestion } from '../askUserQuestionTool';
+import type { AskUserQuestion } from '../askUserQuestion';
+import type { ConfiguredPaintingModel } from '../painting';
+import { assertPortableToolSchema } from '../runtimeToolSchema';
 import {
   createSystemCapabilitySource,
   type SystemCapabilityServices,
   type SystemCapabilitySourceDependencies,
-} from '../builtInToolSource';
-import type { ConfiguredPaintingModel } from '../painting';
-import { assertPortableToolSchema } from '../runtimeToolSchema';
+} from '../source';
 
 // Catalog scenarios supply their own permission reader. Native authorization is
 // covered at the DevicePermissions boundary, outside this catalog test.
@@ -126,7 +126,11 @@ describe('createSystemCapabilitySource', () => {
       });
       const tool = tools.find(({ providerName }) => providerName === 'transcribe_audio');
       if (engine) {
-        expect(tool).toMatchObject({ executionSettingsKey: engine, approval: 'auto' });
+        expect(tool).toMatchObject({
+          executionSettingsKey: engine,
+          approval: 'auto',
+          deferred: true,
+        });
         expect(tool?.description).toContain(
           engine === 'deepseek' ? 'sent to DeepSeek' : 'on-device',
         );
@@ -161,6 +165,8 @@ describe('createSystemCapabilitySource', () => {
       'read_file',
       'search_file_content',
       'write_file',
+      'mini_app_pack',
+      'mini_app_read',
     ]);
     expect(tools.find((tool) => tool.providerName === 'http_request')).toMatchObject({
       approval: 'ask',
@@ -286,16 +292,10 @@ describe('createSystemCapabilitySource', () => {
     });
   });
 
-  test('offers frequent file tools directly and defers library management with its approval policy', async () => {
-    const tools = await resolve({});
-    const files = [
-      'library_search_files',
-      'library_read_file',
-      'read_file',
-      'search_file_content',
-      'write_file',
-      'edit_file',
-    ];
+  test('defers core file and MiniApp tools without file context and exposes core file tools with workspace or attachments', async () => {
+    const pureChat = await resolve({});
+    const coreFiles = ['read_file', 'search_file_content', 'write_file', 'edit_file'];
+    const libraryReads = ['library_search_files', 'library_read_file'];
     const management = {
       library_list_folders: 'auto',
       library_create_folder: 'ask',
@@ -305,23 +305,48 @@ describe('createSystemCapabilitySource', () => {
       library_list_trash: 'auto',
       library_restore_item: 'ask',
     };
-    for (const name of files) {
-      const tool = tools.find((item) => item.providerName === name);
+    for (const name of [...coreFiles, ...libraryReads]) {
+      const tool = pureChat.find((item) => item.providerName === name);
       expect(tool).toMatchObject({
         approval: 'auto',
         autoApprovalEligible: true,
+        deferred: true,
       });
-      expect(Boolean(tool?.deferred)).toBe(name.startsWith('library_'));
       if (name === 'search_file_content') expect(tool?.effect).toBe('read');
     }
+    for (const name of ['mini_app_pack', 'mini_app_read']) {
+      expect(pureChat.find((item) => item.providerName === name)).toMatchObject({
+        deferred: true,
+      });
+    }
     for (const [name, approval] of Object.entries(management)) {
-      expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
+      expect(pureChat.find((tool) => tool.providerName === name)).toMatchObject({
         approval,
         autoApprovalEligible: true,
         deferred: true,
       });
     }
-    expect(capabilityIds(tools)).toContain('read_file');
+
+    jest.spyOn(fileLibraryService, 'folder').mockResolvedValue(null);
+    const withWorkspace = await resolve({ workspaceFolderId: 'folder-1' });
+    const withAttachment = await resolve(
+      {},
+      {
+        resources: {
+          ...TURN_RESOURCES,
+          fileEntryIds: new Set(['00000000-0000-7000-8000-000000000001']),
+        },
+      },
+    );
+    for (const tools of [withWorkspace, withAttachment]) {
+      for (const name of coreFiles) {
+        expect(Boolean(tools.find((item) => item.providerName === name)?.deferred)).toBe(false);
+      }
+      for (const name of [...libraryReads, 'mini_app_pack', 'mini_app_read']) {
+        expect(tools.find((item) => item.providerName === name)?.deferred).toBe(true);
+      }
+    }
+    expect(capabilityIds(pureChat)).toContain('read_file');
   });
 
   test.each([
@@ -527,6 +552,8 @@ describe('createSystemCapabilitySource', () => {
       'read_file',
       'search_file_content',
       'write_file',
+      'mini_app_pack',
+      'mini_app_read',
     ]);
 
     const writable = await resolve({
@@ -1428,6 +1455,7 @@ describe('createSystemCapabilitySource', () => {
         expectedName: 'notes.txt',
         baseUpdatedAt: undefined,
         workspaceFolderId: null,
+        saveToLibrary: true,
       },
       expect.any(AbortSignal),
     );
@@ -1516,6 +1544,13 @@ describe('createSystemCapabilitySource', () => {
         mcpManagement: {
           servers: { list: jest.fn(), getById: jest.fn() },
           mutations: { createServer: jest.fn(), updateServer: jest.fn() },
+        },
+        browser: {
+          isAvailable: () => true,
+          open: jest.fn(),
+          use: jest.fn(),
+          capture: jest.fn(),
+          activity: () => null,
         },
         ssh: {
           isAvailable: () => true,
@@ -1635,6 +1670,7 @@ async function resolve(
     sessionId?: string;
     documentParserMode?: DocumentParserMode;
     acceptsImages?: boolean;
+    resources?: TurnToolResources;
     agentConfiguration?: SystemCapabilityServices['agentConfiguration'];
     desktopDispatch?: SystemCapabilityServices['desktopDispatch'];
   } = {},
@@ -1652,7 +1688,7 @@ async function resolve(
     askUser: options.askUser ?? noAskUser,
     documentParserMode: options.documentParserMode ?? 'builtin',
     model: MODEL,
-    resources: TURN_RESOURCES,
+    resources: options.resources ?? TURN_RESOURCES,
     workspaceFolderId: scenario.workspaceFolderId,
   });
 }

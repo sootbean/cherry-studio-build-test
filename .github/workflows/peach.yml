@@ -1,60 +1,31 @@
 name: Peach
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+
 permissions:
   contents: read
   actions: read
   id-token: write
+
 jobs:
-  build:
-    name: Peach build
+  live:
+    name: Live simulator
+    if: >-
+      github.event_name == 'push' || (!github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.id == github.event.repository.id)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # a change to native code compiles it, anything else loads the saved result
+    timeout-minutes: 180
+    concurrency:
+      group: peach-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Block the app's analytics host and keep the stored build inside this job
-        run: |
-          echo '127.0.0.76 analytics.cherry-ai.com' | sudo tee -a /etc/hosts >/dev/null
-          cat > "$RUNNER_TEMP/store.mjs" <<'JS'
-          import http from 'node:http'
-          import fs from 'node:fs'
-          import zlib from 'node:zlib'
-          const base = 'http://127.0.0.1:48911', real = 'https://peachsim.com'
-          const kept = new Map()
-          const log = (...a) => console.log('STORE', new Date().toISOString().slice(11, 19), ...a)
-          const body = async (r) => { const c = []; for await (const x of r) c.push(x); return Buffer.concat(c) }
-          http.createServer(async (req, res) => {
-            try {
-              const data = await body(req)
-              if (req.url === '/api/build/native') {
-                const b = JSON.parse(data)
-                const old = kept.get(b.key)
-                log(b.operation, b.sizeBytes ? (b.sizeBytes / 1e6).toFixed(1) + ' MB packed' : old ? 'HIT' : 'miss')
-                res.setHeader('content-type', 'application/json')
-                return res.end(JSON.stringify(b.operation === 'read' ? { download: old ? { url: base + '/blob/' + b.key, sizeBytes: old.length } : null } : { upload: old ? null : { putUrl: base + '/blob/' + b.key, headers: {} } }))
-              }
-              if (req.url.startsWith('/blob/') && req.method === 'GET') { const old = kept.get(req.url.slice(6)); log('sent', old.length); res.setHeader('content-length', old.length); return res.end(old) }
-              if (req.url.startsWith('/blob/') && req.method === 'PUT') {
-                kept.set(req.url.slice(6), data)
-                log('stored', data.length, 'bytes, unpacked', zlib.gunzipSync(data).length)
-                return res.end('ok')
-              }
-              const headers = { ...req.headers }; delete headers.host; delete headers.connection; delete headers['content-length']; delete headers['transfer-encoding']; headers['accept-encoding'] = 'identity'
-              const r = await fetch(real + req.url, { method: req.method, headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : data, redirect: 'manual' })
-              const out = {}; r.headers.forEach((v, k) => { if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(k)) out[k] = v })
-              res.writeHead(r.status, out); res.end(Buffer.from(await r.arrayBuffer()))
-            } catch (e) { log('error', req.url.split('?')[0], String(e)); res.writeHead(502); res.end() }
-          }).listen(48911, '127.0.0.1', () => log('ready'))
-          JS
-          RUNNER_TRACKING_ID='' nohup node "$RUNNER_TEMP/store.mjs" > "$RUNNER_TEMP/store.log" 2>&1 &
-          sleep 3; curl -fsS http://127.0.0.1:48911/api/github/agent/run.sh | grep PEACH_CHROMIUM_SANDBOX
-          echo "RESULT machine $(nproc) cores $(free -m | awk 'NR==2{print $2}') MB, sandbox blocked: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)"
       - uses: sootbean/soot-preview-action@v1
         with:
           mode: build
-          origin: http://127.0.0.1:48911
+          platform: ios
           start: pnpm dev
-      - name: Report the store
-        if: always()
-        run: cat "$RUNNER_TEMP/store.log"

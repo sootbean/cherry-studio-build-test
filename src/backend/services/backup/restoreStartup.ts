@@ -2,7 +2,7 @@ import { File } from 'expo-file-system';
 
 import { validateBackupDatabase } from '@/backend/data/db/backupDatabase';
 import { getStorageBoot, storageDirectory } from '@/backend/data/storage/storagePaths';
-import { hashLocalFile } from '@/backend/services/file/fileHash';
+import { hashLocalFile } from '@/backend/services/file/hash';
 import { BackupError } from '@/shared/contracts/backup';
 
 import { BACKUP_LIMITS, validateManifest } from './backupFormat';
@@ -26,5 +26,5 @@ export async function validateRestoringStorage(): Promise<void> {
       throw new BackupError('invalid');
   }
   await validateBackupDatabase(new File(root, 'database', 'cherry.db'), manifest);
-  await validateResourceReferences(root, manifest);
+  await validateResourceReferences(root, manifest, restoredFile);
 }

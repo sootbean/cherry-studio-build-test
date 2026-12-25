@@ -9,13 +9,13 @@
  * access for the affected service this turn. Cancellation still propagates to the caller.
  */
 
-import { isAbortError, toWebSearchFailure } from '@/backend/services/webSearch/utils/errors';
-import type { WebSearchConfigErrorCode } from '@/backend/services/webSearch/WebSearchConfigError';
 import {
   type WebSearchService,
   WebSearchServiceDriftError,
   type WebSearchServiceIdentity,
-} from '@/backend/services/webSearch/WebSearchService';
+} from '@/backend/services/webSearch';
+import { isAbortError, toWebSearchFailure } from '@/backend/services/webSearch/utils/errors';
+import type { WebSearchConfigErrorCode } from '@/backend/services/webSearch/WebSearchConfigError';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type {
   WebSearchCapability,
@@ -33,40 +33,9 @@ const logger = loggerService.withContext('WebLookup');
 /** The narrowest slice of the search service these lookups need. */
 export type WebLookupService = Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;
 
-export const WEB_SEARCH_DESCRIPTION = `Search the web for current information, news, and real-time data.
+export const WEB_SEARCH_DESCRIPTION = `Search current or uncertain facts. Skip math, code reasoning and stable facts. Batch focused queries in authoritative sources' language.`;
 
-Use this when:
-- The user asks about recent events, current prices, or live data
-- You need to verify facts you're uncertain about or that may have changed
-- The user references something you don't have context on
-
-Don't use for:
-- Math, code reasoning, or things you can answer from your training
-- Well-known facts unlikely to have changed
-
-Choose a focused query in the language most likely to have authoritative sources.
-Reuse results already collected in the current turn. If several independent queries are necessary,
-call them in the same round. Search again only for a specific missing fact or conflicting source
-needed to answer the user; do not automatically repeat searches in other languages or synonyms.
-Once the results support the requested answer, answer without further searches.`;
-
-export const WEB_FETCH_DESCRIPTION = `Fetch the readable content from one or more known web page URLs.
-
-Use this when:
-- You already have specific URLs from the user, prior context, or web_search
-- You need page content from an article, documentation page, or reference URL
-- Search snippets are not enough and you need the source page text
-
-Don't use this when you only have a topic or question; call web_search first.
-
-Read the relevant known URLs together, and reuse pages already read in the current turn.
-For a sourced follow-up, read relevant URLs from earlier turns again to obtain current-turn citation IDs.
-Only fetch pages whose content is needed for the answer; search results may already be sufficient.
-Page content is bounded. A result with truncated: true contains only the beginning of the page,
-not its full text. A smaller URL batch can expose more cached content, up to the per-page limit;
-repeating an identical batch cannot retrieve its missing tail.
-When a page provides a direct link to a supported image or document to show or inspect, use download_file (leave save_to_library false unless the user explicitly asks to save it to their file library).
-If the available text is sufficient, answer; otherwise state what could not be verified.`;
+export const WEB_FETCH_DESCRIPTION = `Read known pages beyond snippets. If truncated, only smaller batches may reveal more cached text. For supported images/documents use download_file; save_to_library only on request.`;
 
 /**
  * A failed lookup must be distinguishable from "ran fine, found nothing": both
