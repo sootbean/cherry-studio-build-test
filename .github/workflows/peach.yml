@@ -23,6 +23,7 @@ jobs:
       group: peach-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
+      - run: echo '127.0.0.1 analytics.cherry-ai.com' | sudo tee -a /etc/hosts
       - uses: actions/checkout@v4
       - uses: sootbean/soot-preview-action@v1
         with:
