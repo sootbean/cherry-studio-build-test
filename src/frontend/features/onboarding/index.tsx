@@ -131,16 +131,16 @@ export function OnboardingScreen() {
     <FirstUse.QuietActions
       actions={[
         {
-          disabled: busy || restored,
-          label: t(isPrivate ? 'account.login.cloud' : 'account.login.private'),
-          onPress: form.switchMethod,
-          testID: 'onboarding-private-login',
-        },
-        {
           disabled: busy,
           label: t('onboarding.skipSetup'),
           onPress: () => void handleSkip(),
           testID: 'onboarding-skip',
+        },
+        {
+          disabled: busy || restored,
+          label: t(isPrivate ? 'account.login.cloud' : 'account.login.private'),
+          onPress: form.switchMethod,
+          testID: 'onboarding-private-login',
         },
       ]}
     />
