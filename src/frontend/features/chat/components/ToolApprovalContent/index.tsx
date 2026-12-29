@@ -57,8 +57,21 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
           <ToolApprovalArguments value={approval.input} />
         </>
       );
+    case 'libraryAuthorizeFile':
+      return (
+        <>
+          <Typography.Body emphasis="medium" selectable>
+            {presentation.input.name}
+          </Typography.Body>
+          <Typography.Description>
+            {t('chat.builtinTool.library.authorizeDescription')}
+          </Typography.Description>
+          <ToolApprovalArguments value={approval.input} />
+        </>
+      );
+    case 'browser':
     case 'generic':
-      return <MessageDetailValue title={t('chat.tool.arguments')} value={presentation.input} />;
+      return <MessageDetailValue title={t('chat.tool.arguments')} value={approval.input} />;
   }
 }
 

@@ -1,3 +1,4 @@
+import { Analytics, ContentList } from '@cherrystudio/ui/components';
 import { Renderer } from '@openuidev/react-lang';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -19,40 +20,82 @@ function MockCard({
   return <>{children}</>;
 }
 
-jest.mock('@cherrystudio/ui/components', () => ({
+const mockPreserveReadingPosition = jest.fn();
+jest.mock('@test/cherry-ui/message-list-disclosure', () => ({
+  useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
+}));
+jest.mock('@test/cherry-ui/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
+jest.mock('@test/cherry-ui/accordion', () => ({
   Accordion: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
     Item: 'Item',
     Trigger: 'Trigger',
     Content: 'Content',
   }),
-  Drawing: 'Drawing',
-  Analytics: { Columns: 'Columns', Value: 'Value', Table: 'Table' },
-  CapacityMeter: { Arc: 'Arc' },
-  ProgressBar: 'ProgressBar',
-  RingChart: 'RingChart',
-  ValueRow: 'ValueRow',
-  Tabs: 'Tabs',
-  PageControls: 'PageControls',
-  Stepper: 'Stepper',
-  Button: 'Button',
+}));
+jest.mock('@test/cherry-ui/analytics-details', () => ({ Columns: 'Columns', Value: 'Value' }));
+jest.mock('@test/cherry-ui/badge', () => ({
+  Badge: {
+    Inline: ({ label, tone }: { label: string; tone?: string }) => {
+      const { createElement } = jest.requireActual<typeof import('react')>('react');
+      return createElement('Label', { tone }, label);
+    },
+  },
+}));
+jest.mock('@test/cherry-ui/button', () => ({ Button: 'Button' }));
+jest.mock('@test/cherry-ui/card-fields', () => ({ NumberedOptionRow: 'Option' }));
+jest.mock('@test/cherry-ui/charts', () => ({
   AreaChart: 'AreaChart',
   BarChart: 'BarChart',
+  RankingBarChart: 'RankingBarChart',
   DonutChart: 'DonutChart',
   LineChart: 'LineChart',
   SparklineChart: 'SparklineChart',
-  Input: 'Input',
-  Slider: 'Slider',
-  Switch: 'Switch',
+}));
+jest.mock('@test/cherry-ui/chip', () => ({ Chip: { Selectable: 'FilterChoice' } }));
+jest.mock('@test/cherry-ui/date-range-picker', () => ({ DateRangePicker: 'DateRangePicker' }));
+jest.mock('@test/cherry-ui/glyph', () => ({ Glyph: 'Glyph' }));
+jest.mock('@test/cherry-ui/image', () => ({ Image: 'Image' }));
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
+jest.mock('@test/cherry-ui/input', () => ({ Input: 'Input' }));
+jest.mock('@test/cherry-ui/notice-line', () => ({ NoticeLine: 'NoticeLine' }));
+jest.mock('@test/cherry-ui/page-controls', () => ({ PageControls: 'PageControls' }));
+jest.mock('@test/cherry-ui/progress-bar', () => ({ ProgressBar: 'ProgressBar' }));
+jest.mock('@test/cherry-ui/section', () => ({ Section: { Separator: 'Separator' } }));
+jest.mock('@test/cherry-ui/select-field', () => ({
+  SelectField: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
+    Label: 'Label',
+    Value: 'Value',
+    ValueText: 'ValueText',
+  }),
+}));
+jest.mock('@test/cherry-ui/slider', () => ({ Slider: 'Slider' }));
+jest.mock('@test/cherry-ui/stepper', () => ({ Stepper: 'Stepper' }));
+jest.mock('@test/cherry-ui/switch', () => ({ Switch: 'Switch' }));
+jest.mock('@test/cherry-ui/tabs', () => ({ Tabs: 'Tabs' }));
+jest.mock('@test/cherry-ui/typography', () => ({
   Typography: {
     Body: 'Body',
     Caption: 'Caption',
     Compact: 'Compact',
+    SectionTitle: 'Result',
     Heading: 'Heading',
     Description: 'Description',
-    SectionTitle: 'Result',
+  },
+}));
+jest.mock('@test/cherry-ui/value-row', () => ({ ValueRow: 'ValueRow' }));
+jest.mock('uniwind', () => ({
+  ...jest.requireActual('uniwind'),
+  useResolveClassNames: () => ({ fontSize: 14 }),
+}));
+jest.mock('@cherrystudio/ui/components', () => ({
+  ...jest.requireActual('@test/cherry-ui/card-content'),
+  ...jest.requireActual('@test/cherry-ui/content-list'),
+  Drawing: 'Drawing',
+  Analytics: {
+    Table: jest.requireActual('@test/cherry-ui/analytics-table').Table,
+    Metric: jest.requireActual('@test/cherry-ui/analytics-details').Metric,
   },
   InteractionCard: {
-    Option: 'Option',
     Inline: ({
       children,
       navigation,
@@ -66,22 +109,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
       </MockCard>
     ),
   },
-  SelectField: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
-    Label: 'Label',
-    Value: 'Value',
-    ValueText: 'ValueText',
-  }),
-  Badge: ({ label }: { label: string }) => {
-    const { createElement } = jest.requireActual<typeof import('react')>('react');
-    return createElement('Label', null, label);
-  },
-}));
-const mockPreserveReadingPosition = jest.fn();
-jest.mock('@cherrystudio/ui/layout', () => ({
-  ContentStack: 'Stack',
-  AdaptiveGrid: 'Grid',
-  Inline: 'Inline',
-  useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
 }));
 jest.mock('@logger', () => ({ loggerService: { withContext: () => ({ error: jest.fn() }) } }));
 
@@ -252,10 +279,25 @@ test.each([
   'root = Card("Bad", [x])\nx = Stack([x,x,x])',
   'root = Card("Bad",[Text(@OpenUrl("x"))])',
   'root = Card("Bad",[Table(["A","B"],[[1]])])',
-  'root = Card("Bad",[Table(["A","B","C","D"],[[1,2,3,4]])])',
+  'root = Card("Bad",[Table(["A","B","C","D","E"],[[1,2,3,4,5]])])',
+  'root = Card("Bad",[Table(["A","B"],[[1,2],[3,4]],{},[Button("Only")])])',
+  'root = Card("Bad",[Table(["A","B"],[[1,2]],{},[Text("Action")])])',
+  'root = Card("Bad",[Table(["A","B"],[["Mini",9],["Mini",19]],{},[Button("Pick A"),Button("Pick B")])])',
+  'root = Card("Bad",[Table(["A","B"],[[1,{badge:@ToAssistant("Hidden")}]])])',
+  'root = Card("Bad",[Button("Act",@ShareAnswer(),"link","custom-path")])',
+  'root = Card("Bad",[BarChart("Cost",["A","B"],[[1,2],[3]],{mode:"grouped",names:["X","Y"]})])',
+  'root = Card("Bad",[BarChart("Cost",["A","B"],[[1,2],[3,4]],{mode:"grouped",names:["X"]})])',
+  'root = Card("Bad",[BarChart("Cost",["A","B"],[1,2],{mode:"stacked",names:["X","Y"]})])',
   'root = Card("Bad",[MetricGroup(["A","B"],[1])])',
   'root = Card("Bad",[Breakdown("Costs",["A","B"],[1])])',
   'root = Card("Bad",[Steps([])])',
+  'root = Card("Bad",[Icon("https://example.org/icon")])',
+  'root = Card("Bad",[Divider("bold")])',
+  'root = Card("Bad",[Badge("Status","green")])',
+  'root = Card("Bad",[Row([Text("A")],"stretch")])',
+  'root = Card("Bad",[List([Text("A")],"number",0)])',
+  'root = Card("Bad",[ListItem("A",{description:@ToAssistant("Hidden")})])',
+  'root = Card("Bad",[ListItem("A",{},[unknown])])',
   'root = Card("Bad",[Tabs("Mode",$i,["A","B"])])\n$i = 2',
   'root = Card("Bad",[Stepper("Days",$days,1,7)])\n$days = 0',
   'root = Card("Bad",[Details("Info", @ToAssistant("Hidden"))])',
@@ -290,7 +332,7 @@ test('the comparison example switches metrics locally and restores the selected 
   expect(prices()).toEqual(['5', '9']);
   expect(
     root
-      .findByType('Table')
+      .findByType(Analytics.Table)
       .props.rows.flatMap((row: { cells: { text: string }[] }) =>
         row.cells.map((cell) => cell.text),
       ),
@@ -369,7 +411,7 @@ test('an explicit action stays disabled outside a writable conversation', async 
   expect(send).not.toHaveBeenCalled();
 });
 
-test('a negative derived bar leaves inputs usable through recycling and recovers in place', () => {
+test('a derived bar crosses zero and keeps its sign through recycling', () => {
   const source = `root = Card("Budget", [days,plot])
 $days = 5
 days = Slider("Days", $days, 0, 20)
@@ -380,14 +422,12 @@ plot = BarChart("Period", ["Remaining","Limit"], [10 - $days,8])`;
   });
   const slider = () => renderer.root.findByType('Slider').props;
   act(() => slider().onValueChange(11));
-  expect(renderer.root.findAllByType('BarChart')).toHaveLength(0);
-  expect(
-    renderer.root.findAllByType('Description').map((item) => item.children.join('')),
-  ).toContain('Remaining · -1');
+  expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(-1);
   expect(slider().value).toBe(11);
   act(() => renderer.update(<></>));
   act(() => renderer.update(card));
   expect(slider().value).toBe(11);
+  expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(-1);
   act(() => slider().onValueChange(7));
   expect(renderer.root.findByType('BarChart').props.points[0].value).toBe(3);
 });
@@ -662,7 +702,9 @@ async function interactive(source: string) {
   });
   const { root } = renderer;
   const button = (label: string) =>
-    root.findAllByType('Button').find((b) => b.props.children === label)?.props;
+    root
+      .findAllByType('Button')
+      .find((b) => b.props.children === label || b.props.accessibilityLabel === label)?.props;
   return {
     root,
     button,
@@ -671,6 +713,259 @@ async function interactive(source: string) {
     },
   };
 }
+
+test.each([
+  '[$flip ? ["Pro",19] : ["Mini",9],$flip ? ["Mini",9] : ["Pro",19]]',
+  '[[$flip ? "Pro" : "Mini",9],[$flip ? "Mini" : "Pro",19]]',
+])('a live table can swap records only without positional actions %#', (rows) => {
+  const source = `root = Card("",[toggle,items])
+$flip = false
+toggle = Switch("Reverse",$flip)
+rows = ${rows}
+items = Table(["Model","Cost"],rows`;
+  const withButtons = source + ',{},[Button("Compare Mini"),Button("Compare Pro")])';
+  expect(readProgram(withButtons, true)).toBeNull();
+  expect(readProgram(withButtons)).toBeNull();
+  const root = mount(source + ')');
+  const first = () => root.findAllByType('Compact')[0].props.children;
+  expect(first()).toBe('Mini');
+  act(() => root.findByType('Switch').props.onValueChange(true));
+  expect(first()).toBe('Pro');
+});
+
+test('an actionable record can change its price and sort position without changing its identity', async () => {
+  const { root, press } = await interactive(`root = Card("",[control,items])
+$price = 9
+control = Slider("Price",$price,1,30)
+model = "Mini"
+mini = [model,$price]
+items = Table(["Model","Cost"],[mini,["Pro",19]],{sortable:true},[Button("Compare Mini"),Button("Compare Pro")])`);
+  const buttons = () => root.findAllByType('Button').map((node) => node.props.children);
+  act(() => root.findByProps({ accessibilityLabel: 'Cost' }).props.onSelectedChange(true));
+  expect(buttons()).toEqual(['Compare Mini', 'Compare Pro']);
+  act(() => root.findByType('Slider').props.onValueChange(22));
+  expect(buttons()).toEqual(['Compare Pro', 'Compare Mini']);
+  expect(root.findAllByType('Compact').map((node) => node.props.children)).toEqual([
+    'Pro',
+    '19',
+    'Mini',
+    '22',
+  ]);
+  expect(send).not.toHaveBeenCalled();
+  await press('Compare Mini');
+  expect(send).toHaveBeenCalledWith('Compare Mini\n• Price = 22');
+});
+
+test('mixed units, currencies and periods leave the category filter usable', () => {
+  const root = mount(`root = Card("",[items])
+items = Table(["Plan","Time","Cost","Rate"],[["Mini",{amount:90,unit:"min"},{amount:5,currency:"USD"},{amount:7,period:"day"}],["Pro",{amount:2,unit:"h"},{amount:9,currency:"EUR"},{amount:3,period:"hour"}]],{sortable:true,filter:"Plan"})`);
+  const sorts = () =>
+    root
+      .findAllByType('FilterChoice')
+      .map((node) => node.props.accessibilityLabel)
+      .filter(Boolean);
+  expect(sorts()).toEqual(['Plan']);
+  act(() =>
+    root
+      .findAllByType('FilterChoice')
+      .find((node) => node.props.children === 'Mini')!
+      .props.onSelectedChange(true),
+  );
+  expect(sorts()).toEqual(['Plan']);
+  expect(root.findAllByType('Compact')).toHaveLength(4);
+});
+
+test('a unit change clears the order without losing missing values or sorting rounded text', () => {
+  const root = mount(`root = Card("",[units,items])
+$hours = false
+units = Switch("Hours",$hours)
+unit = $hours ? "h" : "min"
+items = Table(["Plan","Time"],[["A",{amount:2.4,unit:"min",precision:0}],["B",{amount:null}],["C",{amount:2.1,unit:unit,precision:1}]],{sortable:true})`);
+  const plans = () =>
+    root
+      .findAllByType('Compact')
+      .filter((node) => node.props.accessibilityLabel.startsWith('Plan,'))
+      .map((node) => node.props.children);
+  const time = () =>
+    root.findAllByType('FilterChoice').find((node) => node.props.accessibilityLabel === 'Time');
+  act(() => time()!.props.onSelectedChange(true));
+  expect(plans()).toEqual(['C', 'A', 'B']);
+  act(() => time()!.props.onSelectedChange(false));
+  expect(plans()).toEqual(['A', 'C', 'B']);
+  act(() => root.findByType('Switch').props.onValueChange(true));
+  expect(time()).toBeUndefined();
+  expect(plans()).toEqual(['A', 'B', 'C']);
+  act(() => root.findByType('Switch').props.onValueChange(false));
+  expect(time()?.props.selected).toBe(false);
+  expect(plans()).toEqual(['A', 'B', 'C']);
+});
+
+test('a table keeps badges and explicit actions on the original row through sorting and filtering', async () => {
+  const { root, press, button } = await interactive(cardExamples.inventory);
+  const statuses = () => root.findAllByType('Label').map((node) => node.props.children);
+  const price = () =>
+    root.findAllByType('FilterChoice').find((node) => node.props.accessibilityLabel === 'Price')!;
+  expect(root.findByType('Trigger').findByType('Description').props.children).toBe(
+    'chat.interactive.sortAndFilter',
+  );
+  expect(statuses()).toEqual(['Available', 'Sold out']);
+  expect(price().props.children).toBe('Price');
+  act(() => price().props.onSelectedChange(true));
+  expect(price().props.children).toBe('Price ↑');
+  expect(statuses()).toEqual(['Available', 'Sold out']);
+  act(() => price().props.onSelectedChange(false));
+  expect(price().props.children).toBe('Price ↓');
+  expect(statuses()).toEqual(['Sold out', 'Available']);
+  const soldOut = () =>
+    root.findAllByType('FilterChoice').find((node) => node.props.children === 'Sold out')!;
+  act(() => soldOut().props.onSelectedChange(true));
+  expect(statuses()).toEqual(['Sold out']);
+  expect(button('Compare Mini')).toBeUndefined();
+  act(() => soldOut().props.onSelectedChange(false));
+  act(() => price().props.onSelectedChange(false));
+  expect(price().props.selected).toBe(false);
+  expect(statuses()).toEqual(['Available', 'Sold out']);
+  expect(button('Compare Mini')).toMatchObject({ variant: 'link', size: 'inline' });
+  expect(button('Compare Mini')?.icon).toBeDefined();
+  expect(send).not.toHaveBeenCalled();
+  await press('Compare Mini');
+  expect(send).toHaveBeenCalledWith('Compare Mini');
+});
+
+test('a four-column table keeps its cells and actions when switching to the narrow layout', async () => {
+  const { root, press } = await interactive(`root = Card("",[items])
+items = Table(["Plan","Cost","Seats","Status"],[["Lite",0,1,{badge:"Free",tone:"info"}]],{},[Button("Pick Lite")])`);
+  const table = root.findByType(Analytics.Table);
+  const layout = table.find(
+    (node) => typeof node.type === 'string' && typeof node.props.onLayout === 'function',
+  );
+  // The React Native preset uses a 2x font scale. Start at its full window width.
+  act(() => layout.props.onLayout({ nativeEvent: { layout: { width: 750 } } }));
+  expect(table.findByProps({ accessibilityLabel: 'Cost, 0' }).props.align).toBe('right');
+  expect(
+    table.findAllByType('Caption').find((node) => node.props.children === 'Cost')?.props.align,
+  ).toBe('right');
+  act(() => layout.props.onLayout({ nativeEvent: { layout: { width: 210 } } }));
+  expect(root.findByType('Label').props.children).toBe('Free');
+  expect(table.findByProps({ label: 'Cost', value: '0' })).toBeDefined();
+  await press('Pick Lite');
+  expect(send).toHaveBeenCalledWith('Pick Lite');
+});
+
+test('single-series bars retain all readings even when the plot omits labels', () => {
+  const root = mount(
+    'root = Card("",[BarChart("Net",["A","B","C","D","E","F","G","H"],[-1234,2345,null,0,-4321,1111,2222,3333])])',
+  );
+  expect(root.findByType('Trigger').props.children).toBe('chat.interactive.data');
+  const details = root.findByType('Content').findAllByType('ValueRow');
+  expect(details).toHaveLength(8);
+  expect(details[0].props).toMatchObject({ label: 'A', value: '-1,234' });
+  expect(details[2].props).toMatchObject({ label: 'C', value: 'chat.interactive.missing' });
+  expect(details[3].props).toMatchObject({ label: 'D', value: '0' });
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('named series share categories and missing observations rank last', () => {
+  const root = mount(cardExamples.sales);
+  expect(root.findByType('BarChart').props).toMatchObject({
+    mode: 'grouped',
+    series: ['Store', 'Online'],
+    points: [{ values: [10, 8] }, { values: [16, 11] }, { values: [12, 15] }],
+  });
+  act(() =>
+    renderer.update(
+      block('root = Card("",[BarChart("Net",["A","B","C","D"],[-2,null,4,0],{mode:"ranking"})])'),
+    ),
+  );
+  expect(renderer.root.findByType('RankingBarChart').props.items).toMatchObject([
+    { label: 'C', value: 4 },
+    { label: 'D', value: 0 },
+    { label: 'A', value: -2 },
+    { label: 'B', value: null },
+  ]);
+  expect(renderer.root.findAllByType('Trigger')).toHaveLength(0);
+});
+
+test('a stack that becomes negative keeps its details and recovers on the next edit', () => {
+  const root = mount(`root = Card("",[plot,control])
+$days = 1
+plot = BarChart("Orders",["Mon","Tue"],[[4 - $days,2],[0,3]],{mode:"stacked",names:["Shop","Web"]})
+control = Slider("Days",$days,1,6)`);
+  expect(root.findByType('BarChart').props.mode).toBe('stacked');
+  act(() => root.findByType('Slider').props.onValueChange(6));
+  expect(root.findAllByType('BarChart')).toHaveLength(0);
+  expect(root.findAllByType('ValueRow')[0].props.value).toBe('Shop -2 · Web 0');
+  act(() => root.findByType('Slider').props.onValueChange(4));
+  expect(root.findByType('BarChart').props.points[0].values).toEqual([0, 0]);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('a list without markers keeps the leading icon', () => {
+  const root = mount('root = Card("",[List([ListItem("Rail",{icon:"clock"})],"none")])');
+  expect(root.findByType('Glyph').props.accessible).toBe(false);
+});
+
+test('the numbered shortlist expands without doubling its markers and keeps status, price and notice text', async () => {
+  const { root, press, button } = await interactive(cardExamples.shortlist);
+  const items = () => root.findAllByType(ContentList.Item).map((row) => row.props.title);
+  expect(items()).toEqual(['Train', 'Bus']);
+  expect(root.findAllByType(ContentList.Item)[0].props.value).toBe('$4');
+  expect(root.findAllByType('Glyph')).toHaveLength(0);
+  expect(root.findByType('Label').props).toMatchObject({ children: 'Fastest', tone: 'success' });
+  expect(root.findByType('Separator').props.inset).toBe('none');
+  expect(root.findByType('NoticeLine').props).toMatchObject({
+    title: 'Peak hours',
+    text: 'Allow extra time for transfers.',
+    tone: 'warning',
+  });
+  expect(button('chat.interaction.expand')?.accessibilityState.expanded).toBe(false);
+  await press('chat.interaction.expand');
+  expect(items()).toEqual(['Train', 'Bus', 'Walk']);
+  expect(button('chat.interaction.collapse')?.accessibilityState.expanded).toBe(true);
+  await press('chat.interaction.collapse');
+  expect(items()).toEqual(['Train', 'Bus']);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('collapsing a list removes hidden inputs from an explicit row action', async () => {
+  const { root, press } = await interactive(`root = Card("Trip", [routes])
+$seats = 2
+routes = List([ListItem("Train",{},[Button("Choose train")]), seats],"none",1)
+seats = Stepper("Seats",$seats,1,4)`);
+  expect(root.findAllByType('Stepper')).toHaveLength(0);
+  await press('chat.interaction.expand');
+  expect(root.findByType('Stepper').props.value).toBe(2);
+  await press('chat.interaction.collapse');
+  expect(send).not.toHaveBeenCalled();
+  await press('Choose train');
+  expect(send).toHaveBeenCalledWith('Choose train');
+});
+
+test('repeating a row keeps zero values and omits the toggle when all rows fit', async () => {
+  const { root } = await interactive(`root = Card("",[items])
+rows = [{name:"First",minutes:0},{name:"Next",minutes:5}]
+items = List(@Each(rows,"entry",ListItem(entry.name,{value:{amount:entry.minutes,unit:"min"}})),"bullet",2)`);
+  expect(root.findAllByType(ContentList.Item).map((row) => row.props.value)).toEqual([
+    '0\u00a0min',
+    '5\u00a0min',
+  ]);
+  expect(root.findAllByType('Button')).toHaveLength(0);
+});
+
+test('row layout and the meaning of a rising cost remain independent of its direction', () => {
+  const root = mount(`root = Card("",[header,amount,control])
+$cost = 110
+header = Row([Icon("trend-up","warning"),Text("Costs")],"between","center","compact")
+amount = Metric("Cost",$cost,{delta:$cost - 100,trend:"up",tone:"error"})
+control = Slider("Estimate",$cost,101,200)`);
+  expect(root.findAllByType('Inline').map((row) => row.props)).toContainEqual(
+    expect.objectContaining({ justify: 'between', align: 'center', gap: 'compact', wrap: true }),
+  );
+  expect(root.findByType('Glyph').props.tone).toBe('warning');
+  expect(root.findByType('Label').props).toMatchObject({ children: '↑ 10', tone: 'error' });
+  act(() => root.findByType('Slider').props.onValueChange(120));
+  expect(root.findByType('Label').props).toMatchObject({ children: '↑ 20', tone: 'error' });
+});
 
 test('official steps switch between conditional questions, reset and submit one explicit intent', async () => {
   const source = `root = Card("Trip", [question,next,reset,done])
@@ -692,8 +987,9 @@ done = $page == 1 ? Button("Recommend", @ToAssistant("Recommend", {days: $days})
   await press('Next');
   await press('Recommend');
   expect(send).toHaveBeenCalledTimes(1);
-  expect(send).toHaveBeenCalledWith(expect.stringContaining('Days = 4'));
-  expect(send).toHaveBeenCalledWith(expect.stringContaining('{"days":4}'));
+  // The last page displays a derived metric. The previous field and its
+  // context expression are both outside the submitted branch.
+  expect(send).toHaveBeenCalledWith('Recommend');
 });
 
 test('uses OpenUI validation on text before a continuation', async () => {
@@ -731,7 +1027,8 @@ save = Mutation("copyText", {text:"Visible text"})
 copy = Button("Copy", @Run(save))
 refresh = Button("Refresh", @Run(data))`;
   expect(readProgram(source)).not.toBeNull();
-  const { root, press } = await interactive(source);
+  const { root, press, button } = await interactive(source);
+  expect(button('chat.interactive.refresh')).toBeUndefined();
   expect(host.usage).toHaveBeenCalledWith(2);
   expect(root.findByType('Result').props.children).toBe(50);
   await act(async () => root.findByType('Slider').props.onValueChange(1));
@@ -756,6 +1053,35 @@ unsafe = Button("Bad", @OpenUrl("file:///private"))`);
   expect(host.open).toHaveBeenCalledWith('https://example.com/');
   await press('common.share');
   expect(host.share).toHaveBeenCalledTimes(1);
+});
+
+test('a legacy data edit may update prices but cannot reassign inherited row buttons', async () => {
+  const previous = () => ({
+    scope: 'inventory-base',
+    source: `root = Card("",[items])
+rows = [["Mini",9],["Pro",19]]
+items = Table(["Model","Cost"],rows,{},[Button("Compare Mini"),null])`,
+  });
+  const edit = (source: string) =>
+    withContinuation(
+      <GenerativeUI
+        scope="inventory-edit"
+        host={{ ...host, previous }}
+        source={source}
+        fallback={<>Original</>}
+      />,
+    );
+  act(() => {
+    renderer = create(edit('rows = [["Pro",19],["Mini",9]]'));
+  });
+  expect(renderer.toJSON()).toBe('Original');
+  act(() => renderer.update(edit('rows = [["Mini",12],["Pro",19]]')));
+  expect(renderer.root.findByProps({ accessibilityLabel: 'Cost, 12' })).toBeDefined();
+  const button = renderer.root.findByType('Button');
+  expect(button.props.children).toBe('Compare Mini');
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => button.props.onPress());
+  expect(send).toHaveBeenCalledWith('Compare Mini');
 });
 
 test('an edit merges only after completion, restores choices, and reopens without the earlier page', async () => {
@@ -845,6 +1171,27 @@ test('streaming does not run queries or enable writes', async () => {
   expect(host.usage).not.toHaveBeenCalled();
 });
 
+test('a closed card cannot send until its original message succeeds', async () => {
+  const card = (confirmed: boolean) =>
+    withContinuation(
+      <GenerativeUI
+        scope="unconfirmed"
+        source={cardExamples.preferences}
+        host={{ ...host, confirmed }}
+        fallback={<>Original</>}
+      />,
+    );
+  act(() => {
+    renderer = create(card(false));
+  });
+  const button = () => renderer.root.findByType('Button').props;
+  expect(button().disabled).toBe(true);
+  await act(async () => button().onPress());
+  expect(send).not.toHaveBeenCalled();
+  act(() => renderer.update(card(true)));
+  expect(button().disabled).toBe(false);
+});
+
 test('an incremental update can remove a control and its stale state', () => {
   const previous = () => ({
     scope: 'base-delete',
@@ -865,7 +1212,7 @@ test('an incremental update can remove a control and its stale state', () => {
   expect(renderer.root.findByType(Renderer).props.response).not.toContain('$days');
 });
 
-test('a button with only a label uses the official default submit event', async () => {
+test('a button with only a label sends the previewed fields', async () => {
   const { press, root } = await interactive(
     'root = Card("Trip", [Slider("Days", $days, 1, 5), Button("Submit")])\n$days = 3',
   );
@@ -949,7 +1296,38 @@ test('failed reads can retry without losing the inputs or re-running writes', as
   await press('common.retry');
   expect(root.findByType('Result').props.children).toBe(50);
   expect(root.findByType('Slider').props.value).toBe(2);
+  await press('chat.interactive.refresh');
+  expect(host.usage).toHaveBeenCalledTimes(3);
   expect(host.copy).not.toHaveBeenCalled();
+});
+
+test('only a visible query-only action replaces the card refresh button', async () => {
+  const { root, button, press } = await interactive(`root = Card("Usage",[total,pages])
+$page = "Summary"
+data = Query("usage",{limit:1},{totals:[]})
+total = Metric("Total", @Sum(data.totals))
+pages = Pages("Page",$page,["Summary","Details"],[Text("Today"),reload])
+reload = Button("Reload totals",Action([@Run(data)]))`);
+  expect(button('chat.interactive.refresh')).toBeDefined();
+  act(() => root.findByType('PageControls').props.onNext());
+  expect(button('chat.interactive.refresh')).toBeUndefined();
+  await press('Reload totals');
+  expect(host.usage).toHaveBeenCalledTimes(2);
+  act(() => root.findByType('PageControls').props.onPrevious());
+  await press('chat.interactive.refresh');
+  expect(host.usage).toHaveBeenCalledTimes(3);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('keeps a refresh for queries without a dedicated button', async () => {
+  const { press } = await interactive(`root = Card("Usage",[totals,Button("Latest",@Run(latest))])
+latest = Query("usage",{limit:1},{totals:[]})
+recent = Query("usage",{limit:3},{totals:[]})
+totals = Metric("Total",@Sum(latest.totals) + @Sum(recent.totals))`);
+  host.usage.mockClear();
+  await press('chat.interactive.refresh');
+  expect(host.usage).toHaveBeenCalledWith(1);
+  expect(host.usage).toHaveBeenCalledWith(3);
 });
 
 test('a chart can start empty, refresh and shrink after the last bar was selected', async () => {
@@ -1410,7 +1788,7 @@ detail = Metric("Current",{amount:@At(weeks,costs,$week),currency:"GBP",precisio
 });
 
 test('an indirect text draft or a usage query can never become a selection action', async () => {
-  const { root } = await interactive(`root = Card("",[note,plot,usage])
+  const { root, button, press } = await interactive(`root = Card("",[note,plot,usage])
 $note = "Local"
 note = TextField("Draft",$note)
 $month = "Jan"
@@ -1420,7 +1798,13 @@ plot = Trend("Budget",$month,["Jan","Feb"],["Rent"],[[4,5]],{unit:units,ask:"Pla
 data = Query("usage",{limit:1},{totals:[1]})
 usage = Trend("Usage",$day,["Yesterday","Today"],["Cost"],[[0,@Sum(data.totals)]],{ask:"Share usage"})`);
   expect(root.findAllByType('LineChart')).toHaveLength(2);
-  expect(root.findAllByType('Button')).toHaveLength(0);
+  expect(button('Plan')).toBeUndefined();
+  expect(button('Share usage')).toBeUndefined();
+  await press('chat.interactive.refresh');
+  expect(host.usage).toHaveBeenCalledTimes(2);
+  expect(host.share).not.toHaveBeenCalled();
+  expect(host.copy).not.toHaveBeenCalled();
+  expect(host.open).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -1480,4 +1864,134 @@ test.each([
   'Diagram("Order",$x,["Mon","Tue"],["a"])',
 ])('rejects ambiguous or mismatched records before rendering %s', (element) => {
   expect(readProgram('root = Card("",[entry])\n$x = "Mon"\nentry = ' + element)).toBeNull();
+});
+
+test('the preview and continuation both exclude a hidden multiline draft', async () => {
+  const { root, press } = await interactive(`root = Card("",[toggle,note,go])
+$show = true
+$note = ""
+toggle = Switch("Include note",$show)
+note = $show ? TextField("Note",$note,{},true) : null
+go = Button("Send",@ToAssistant("Send",{note:$note}))`);
+  expect(root.findByType('Input').props.multiline).toBe(true);
+  act(() => root.findByType('Input').props.onChangeText('Private draft'));
+  act(() => root.findByType('Switch').props.onValueChange(false));
+  const preview = 'Send\n• Include note = chat.interactive.off';
+  expect(root.findAllByType('Description').some((item) => item.props.children === preview)).toBe(
+    true,
+  );
+  await press('Send');
+  expect(send).toHaveBeenCalledWith(preview);
+});
+
+test('choice search retains the original option index', async () => {
+  const { root, press } = await interactive(`root = Card("",[options,Button("Choose")])
+$items = []
+options = CheckboxGroup("Extras",$items,["Tea","Water","Lunch","Coffee"])`);
+  act(() => root.findByType('Input').props.onChangeText('cof'));
+  expect(root.findByType('Option').props.index).toBe(3);
+  act(() => root.findByType('Option').props.onPress());
+  await press('Choose');
+  expect(send).toHaveBeenCalledWith('Choose\n• Extras = Coffee');
+});
+
+test('a partial range blocks submission until both local dates are selected', async () => {
+  const { root, press, button } = await interactive(
+    'root = Card("",[DateRange("Trip",$dates),Button("Plan"),Button("Copy",@Run(save))])\n$dates = ""\nsave = Mutation("copyText",{text:$dates})',
+  );
+  const picker = () => root.findByType('DateRangePicker').props;
+  const startDate = new Date(2028, 1, 29);
+  act(() => picker().onValueChange({ startDate }));
+  expect(button('Plan')?.disabled).toBe(true);
+  await press('Plan');
+  await press('common.copy');
+  expect(host.copy).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  act(() => picker().onValueChange({ startDate, endDate: new Date(2028, 2, 1) }));
+  await press('common.copy');
+  expect(host.copy).toHaveBeenCalledWith('2028-02-29/2028-03-01');
+  await press('Plan');
+  expect(send).toHaveBeenCalledWith('Plan\n• Trip = 2028-02-29/2028-03-01');
+});
+
+test('a new start date replaces the old range across page changes until reset', async () => {
+  const { root, press, button } = await interactive(`root = Card("",[pages,reset,Button("Plan")])
+$page = "Dates"
+$dates = "2028-03-01/2028-03-03"
+pages = Pages("Page",$page,["Dates","Info"],[DateRange("Trip",$dates),Text("Info")])
+reset = Button("Reset",@Reset($dates))`);
+  const picker = () => root.findByType('DateRangePicker').props;
+  const startDate = new Date(2028, 3, 1);
+  act(() => picker().onValueChange({ startDate }));
+  act(() => root.findByType('PageControls').props.onNext());
+  expect(root.findAllByType('DateRangePicker')).toHaveLength(0);
+  act(() => root.findByType('PageControls').props.onPrevious());
+  expect(picker().value).toEqual({ startDate });
+  expect(button('Plan')?.disabled).toBe(true);
+  await press('Plan');
+  expect(send).not.toHaveBeenCalled();
+  await press('Reset');
+  expect(picker().value).toEqual({
+    startDate: new Date(2028, 2, 1),
+    endDate: new Date(2028, 2, 3),
+  });
+  await press('Plan');
+  expect(send).toHaveBeenCalledWith('Plan\n• Trip = 2028-03-01/2028-03-03');
+});
+
+test('a partial date survives a card remount and can be cleared without submitting the old range', async () => {
+  const source =
+    'root = Card("",[DateRange("Trip",$dates),Button("Plan")])\n$dates = "2028-03-01/2028-03-03"';
+  const initial = await interactive(source);
+  const startDate = new Date(2028, 3, 1);
+  act(() => initial.root.findByType('DateRangePicker').props.onValueChange({ startDate }));
+  act(() => renderer.unmount());
+  const { root, button, press } = await interactive(source);
+  expect(root.findByType('DateRangePicker').props.value).toEqual({ startDate });
+  expect(button('Plan')?.disabled).toBe(true);
+  await press('common.clear');
+  expect(root.findByType('DateRangePicker').props.value).toEqual({});
+  await press('Plan');
+  expect(send).toHaveBeenCalledWith('Plan\n• Trip = ');
+});
+
+test.each(['2027-02-29/2027-03-01', '2028-03-01/2028-02-29', '2028-01-01'])(
+  'rejects an invalid or unordered range %s',
+  (range) => {
+    expect(
+      readProgram('root = Card("",[DateRange("Trip",$dates)])\n$dates = "' + range + '"'),
+    ).toBeNull();
+  },
+);
+
+test.each(['Button($note)', 'Button("Send",@ToAssistant($note))'])(
+  'prevents the outgoing message itself from embedding a hidden field in %s',
+  (button) => {
+    expect(
+      readProgram(
+        'root = Card("",[note,' +
+          button +
+          '])\n$note = ""\nnote = false ? TextField("Note",$note) : null',
+      ),
+    ).toBeNull();
+  },
+);
+
+test('a legacy partial answer cannot inherit unsent free text', async () => {
+  const source =
+    'root = Card("",[note,heading])\n$note = ""\nnote = TextField("Note",$note)\nheading = Text("Before")';
+  const { root } = await interactive(source);
+  act(() => root.findByType('Input').props.onChangeText('Private'));
+  const previous = () => ({ scope: source, source });
+  act(() =>
+    renderer.update(
+      <GenerativeUI
+        scope="legacy-note"
+        source={'heading = Text("After")'}
+        host={{ ...host, previous }}
+        fallback={<>Original</>}
+      />,
+    ),
+  );
+  expect(renderer.root.findByType('Input').props.value).toBe('');
 });
