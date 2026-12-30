@@ -7,6 +7,8 @@ import { memo } from 'react';
 
 import { useChatHeaderHeight } from '@/frontend/appShell/layout';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
+import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
+import { NotificationButton } from '@/frontend/appShell/notifications';
 import { useUuRemoteAction } from '@/frontend/appShell/uuRemote';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 import { useI18n } from '@/frontend/i18n';
@@ -27,17 +29,19 @@ import { useSidebarSelectionSnapshot } from '../../SidebarSelectionProvider';
  */
 export const SidebarHeader = memo(function SidebarHeader({ overPhoto }: { overPhoto?: boolean }) {
   const { t } = useI18n();
-  const { closeDrawer, openSearch } = useSidebarActions('SidebarHeader');
+  const { closeDrawer, openSearch, prepareAccountNavigation } = useSidebarActions('SidebarHeader');
   const { column } = useSidebarColumn();
+  const wide = useOptionalNavigationShellLayout()?.shellMode === 'wide-rail';
   const disabled = useSidebarSelectionSnapshot((state) => state.isSelecting || state.isDeleting);
   const headerHeight = useChatHeaderHeight();
   const showCloseButton = column.kind === 'overlay';
   return (
     <Drawer.Header headerHeight={headerHeight} overPhoto={overPhoto}>
       <SidebarDeviceTitle />
+      {!wide && <NotificationButton beforeOpen={prepareAccountNavigation} disabled={disabled} />}
       {openSearch ? (
         <ContentStack size="fixed">
-          <Surface interactive shape="circle">
+          <Surface interactive shape="circle" tone="chrome">
             <Drawer.Button
               accessibilityLabel={t('session.search.placeholder')}
               accessibilityRole="button"
@@ -54,7 +58,7 @@ export const SidebarHeader = memo(function SidebarHeader({ overPhoto }: { overPh
       ) : null}
       {showCloseButton ? (
         <ContentStack size="fixed">
-          <Surface interactive shape="circle">
+          <Surface interactive shape="circle" tone="chrome">
             <Drawer.Button
               accessibilityLabel={t('navigation.closeSidebar')}
               accessibilityRole="button"

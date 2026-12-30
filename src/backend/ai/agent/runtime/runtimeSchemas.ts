@@ -23,21 +23,21 @@ export const RuntimeOptionsSchema: z.ZodType<RuntimeOptions> = z.strictObject({
   temperature: z.number().finite().optional(),
 });
 
-export const RuntimeJsonValueSchema: z.ZodType<RuntimeJsonValue> = z.lazy(() =>
-  z.union([
-    z.null(),
-    z.boolean(),
-    z.number(),
-    z.string(),
-    z.array(RuntimeJsonValueSchema),
-    z.record(z.string(), RuntimeJsonValueSchema),
-  ]),
-);
+export const RuntimeJsonValueSchema: z.ZodType<RuntimeJsonValue> = z.json();
 
 export const RuntimeContextCheckpointSchema: z.ZodType<RuntimeContextCheckpoint> = z
   .object({
     version: z.literal(1),
     anchorTurnId: z.string().min(1),
+    promptMode: z.enum(['managed', 'raw']).optional(),
+    summaryBoundaryUserMessageId: z.string().min(1).optional(),
+    replayFromUserMessageId: z.string().min(1).optional(),
     payload: RuntimeJsonValueSchema,
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ promptMode, summaryBoundaryUserMessageId: summary, replayFromUserMessageId: replay }) => {
+      if (!promptMode) return !summary && !replay;
+      return !summary || !replay || summary === replay;
+    },
+  );

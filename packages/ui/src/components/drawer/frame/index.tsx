@@ -12,7 +12,6 @@ import { EdgeGuard } from '../../../materials/edge-guard';
 import { duration } from '../../../motion/tokens';
 import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { ProgressiveBlur } from '../../progressive-blur';
-import { ScrollInteractionBoundary } from '../../scroll-interaction';
 import { DrawerBranchScrollView, type RenderDrawerViewport } from '../branch-viewport';
 import { useDockMetrics } from '../use-dock-metrics';
 
@@ -98,7 +97,8 @@ export function DrawerBody({
   const insets = useSafeAreaInsets();
   const { headerInset } = useHeader(headerHeight);
   const { bottomPadding: dockBottomPadding } = useDockMetrics();
-  // Keep the photo behind the floating controls, but clip moving titles before they reach them.
+  // Keep the photo behind the floating controls, while plain lists scroll beneath the
+  // transparent bottom dock and reserve enough padding for the final row to clear it.
   const dockInset = dockHeight === undefined ? 0 : dockBottomPadding + dockHeight;
   const topInset = photo ? drawerMetrics.headerGapY : headerInset;
   const bottomGap = dockHeight === undefined ? insets.bottom + 12 : drawerMetrics.headerGapY;
@@ -117,31 +117,25 @@ export function DrawerBody({
   return (
     <ProgressiveBlur.Target className="bg-background dark:bg-sidebar">
       {photo ? <ConversationPhoto photo={photo} scene="sidebar" /> : null}
-      <ScrollInteractionBoundary>
-        {(scrollHandlers) =>
-          children((header, list) => (
-            <DrawerBranchScrollView
-              {...scrollHandlers}
-              style={scrollStyle}
-              topInset={topInset}
-              onEndReached={onEndReached}
-              contentContainerStyle={contentContainerStyle}
-              contentInsetAdjustmentBehavior="never"
-              showsVerticalScrollIndicator={false}
-              list={list}
-            >
-              <Fragment>{header}</Fragment>
-            </DrawerBranchScrollView>
-          ))
-        }
-      </ScrollInteractionBoundary>
+      {children((header, list) => (
+        <DrawerBranchScrollView
+          style={scrollStyle}
+          topInset={topInset}
+          onEndReached={onEndReached}
+          contentContainerStyle={contentContainerStyle}
+          contentInsetAdjustmentBehavior="never"
+          showsVerticalScrollIndicator={false}
+          list={list}
+        >
+          <Fragment>{header}</Fragment>
+        </DrawerBranchScrollView>
+      ))}
     </ProgressiveBlur.Target>
   );
 }
 
 export function DrawerFooter({
   dockHeight,
-  overPhoto,
   onDockHeightChange,
   isSelecting,
   progress,
@@ -151,7 +145,6 @@ export function DrawerFooter({
   selection,
 }: {
   dockHeight: number;
-  overPhoto?: boolean;
   onDockHeightChange: (height: number) => void;
   isSelecting: boolean;
   progress: SharedValue<number>;
@@ -182,23 +175,19 @@ export function DrawerFooter({
   }));
   return (
     <View className="absolute right-0 bottom-0 left-0 z-2" pointerEvents="box-none">
-      {overPhoto ? (
-        <View
-          className="absolute inset-x-0 bottom-0"
-          pointerEvents="none"
-          style={{ height: backgroundHeight }}
-        >
-          <ProgressiveBlur edge="bottom" surface="sidebar" tintStrength="subtle" />
-          <ProgressiveBlur.EdgeContainer
-            edge="bottom"
-            effectStyle="soft"
-            style={StyleSheet.absoluteFill}
-            testID="sidebar-footer-edge-container"
-          />
-        </View>
-      ) : (
-        <EdgeGuard.Sidebar edge="bottom" height={backgroundHeight} fadeHeight={fadeHeight} />
-      )}
+      <View
+        className="absolute inset-x-0 bottom-0"
+        pointerEvents="none"
+        style={{ height: backgroundHeight }}
+      >
+        <ProgressiveBlur edge="bottom" surface="sidebar" tintStrength="subtle" />
+        <ProgressiveBlur.EdgeContainer
+          edge="bottom"
+          effectStyle="soft"
+          style={StyleSheet.absoluteFill}
+          testID="sidebar-footer-edge-container"
+        />
+      </View>
       <GestureTouchBarrier>
         <View
           style={{
