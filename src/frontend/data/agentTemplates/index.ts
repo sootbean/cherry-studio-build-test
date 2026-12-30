@@ -1,1 +1,0 @@
-export { useAgentTemplateCatalog } from './useAgentTemplateCatalog';
