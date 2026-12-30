@@ -104,7 +104,12 @@ test('native decisions stay scoped to a current card and do not foreground or re
 
 test('native destruction reports the admitted task name instead of changing notification options', () => {
   expect(service).toContain('taskName = extras.getString("taskName")');
-  expect(service).toMatch(/void onDestroy\(\)[\s\S]*?\.emit\("stopped", taskName\)/);
+  const destroy = service
+    .split('void onDestroy()')[1]
+    ?.split('HeadlessJsTaskConfig getTaskConfig')[0];
+  expect(destroy).toContain('event.putString("taskName", taskName)');
+  expect(destroy).toContain('event.putString("reason", stopReason)');
+  expect(destroy).toContain('.emit("stopped", event)');
 });
 
 test('a refused foreground promotion keeps the started service and its task', () => {
@@ -114,6 +119,19 @@ test('a refused foreground promotion keeps the started service and its task', ()
   );
   expect(promotion).toContain('ForegroundServiceStartNotAllowedException');
   expect(promotion).not.toContain('stopSelf');
+});
+
+test('only a denied wake lock turns Headless JS admission into a failed start', () => {
+  const start = service
+    .split('public int onStartCommand(')[1]
+    ?.split('return START_NOT_STICKY;\n    }')[0];
+  expect(start).toMatch(
+    /super\.onStartCommand\(intent, flags, startId\);\s*} catch \(SecurityException denied\)/,
+  );
+  expect(start).toMatch(
+    /!denied\.getMessage\(\)\.contains\(android\.Manifest\.permission\.WAKE_LOCK\)\) \{\s*throw denied;/,
+  );
+  expect(start).toMatch(/stopReason = "start-denied";\s*stopSelf\(startId\);/);
 });
 
 test('both system timeouts stop every start request on the expired service', () => {
@@ -154,8 +172,9 @@ test('native task identities survive restart and cold acknowledgement only remov
   expect(notifications).toContain(
     'it.id == id && it.notification.extras?.getBoolean("terminal") == true',
   );
+  expect(notifications).toContain('includeCompleted: Boolean = false');
   expect(notifications).toMatch(
-    /val extras = entry\.notification\.extras\s*if \(extras\?\.getString\("owner"\) == OWNER &&\s*!extras\.getBoolean\("terminal"\)\)/,
+    /val extras = entry\.notification\.extras\s*if \(extras\?\.getString\("owner"\) == OWNER &&\s*\(includeCompleted \|\| !extras\.getBoolean\("terminal"\)\)\)/,
   );
 });
 
@@ -185,7 +204,11 @@ test('silent terminal updates retain only an explicitly requested, active termin
   expect(show).toContain(
     'val preserveAttention = !alert && !ongoing && preserveAttentionRequested && hasActiveAttention',
   );
-  expect(show).toContain('if (alert || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL');
+  expect(show).toContain(
+    'if (alert || silentAttentionChannel != null || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL',
+  );
+  expect(show).toContain('if (channelId == ATTENTION_CHANNEL) NotificationManager.IMPORTANCE_HIGH');
+  expect(show).toContain('.setSilent(!alert).setOnlyAlertOnce(!alert)');
   expect(show).toMatch(/if \(!preserveAttention\) \{\s*manager\.createNotificationChannel\(/);
   expect(show.match(/manager\.createNotificationChannel\(/g)).toHaveLength(1);
   expect(show).toMatch(

@@ -208,24 +208,34 @@ unfinished v1 conversation, recovery saves the migrated configuration and clears
 `instructions` field in one commit, preserving loaded tools and retained Skill/plugin instructions.
 The next prompt preparation replaces the old section through Pi's normal system update mechanism.
 
-A working copy is rebuilt only when none exists: the first continuation of a pre-Pi session, after
-a fork, retry or turn deletion, and after the Pi file itself has been removed. The rebuild imports
-the latest usable Cherry checkpoint and the following transcript tail, normalizing stored parts into
-paired model/tool messages. Stored parts carry no provider signature, so historical reasoning is
-omitted rather than resent as plain text; the model continues from the visible answers and tool
-results. File access is rebuilt from managed-file references in the Cherry transcript. Importing
-even oversized history only appends entries: the next actual Pi turn owns compaction.
+A working copy is rebuilt when missing or incompatible with the current prompt mode. Examples
+include entering or leaving pure mode, a fork, retry or turn deletion, and removal of the Pi file.
+The rebuild imports the latest usable Cherry checkpoint and the following transcript tail,
+normalizing stored parts into paired model/tool messages. Stored parts carry no provider
+signature, so the rebuild omits historical reasoning and keeps visible answers and tool results.
+File access is rebuilt from managed-file references in the Cherry transcript. Importing even
+oversized history only appends entries. The next actual Pi turn owns compaction.
 
-The new `pi-durable-context-v1` checkpoint stores the public Pi `ContextView`'s retained messages,
-excluding system text supplied by current configuration. Its anchor is the settled Cherry turn,
-not an upstream entry id. This preserves partial-turn compaction and reset without translating Pi
-entry boundaries. Oversized candidates strip non-web diagnostics and inline base64 images before
-giving up; payloads still above 1 MiB produce no checkpoint so unsummarized turns are never
-silently dropped and the complete transcript remains available. Old `pi-context-compaction` summaries remain importable; a split offset they recorded
-against a native replay retains the whole turn instead. Malformed checkpoint payloads are never
-silently treated as empty history. Retained messages may include image pixels when the checkpoint
-fits the limit; visible transcript file parts retain references only, so reconstruction without
-a usable checkpoint requires another `read_file` call when those pixels are needed.
+The `pi-durable-context-v1` checkpoint stores the retained messages from Pi's public `ContextView`.
+Current configuration supplies system text. Standard and minimal modes share managed snapshots.
+Across the managed/raw boundary, only a whole-turn compaction with a verified text-only source
+can supply a standalone summary. Tool use, attachments, inherited context and unknown boundaries
+rule out that projection. An existing target-mode checkpoint that covers more turns takes priority.
+Fallback queries read the mode from the checkpoint header or the older payload tag. Untagged
+snapshots belong to managed mode. Legacy `pi-context-compaction` summaries that split a turn
+require that turn to follow the anchor on the selected branch. If it is missing, Cherry replays
+the branch in full. A split offset recorded against a native replay retains the whole reconstructed turn.
+
+Direct image turns keep the checkpoint and replayed history together for subsequent chat turns.
+Image generation still uses the configured instructions and the current request's text and images.
+
+The settled Cherry turn remains the checkpoint owner for invalidation. If removing non-web
+diagnostics leaves a payload above 1 MiB, Pi can instead save the summary and every retained
+message before the first retained input if it maps to a standalone user question. This preserves
+partial assistant and tool sequences. Cherry replays that user message and all following turns.
+If no such prefix fits, Pi tries removing inline images from the full snapshot and skips the
+write if it still exceeds the limit. Transcript files retain references, so recovery without
+saved pixels may require a new `read_file` call.
 
 Settlement exports context at the settled turn boundary (and commits it atomically with the
 terminal assistant status for both completed and non-completed turns that entered model context).
@@ -540,7 +550,7 @@ request. It uses `{ kind: "failure", failure, detail? }` alongside the upstream 
 `summary` tags, and blocking compaction and overflow recovery preserve structured provider failure
 detail (#2238).
 
-The [Pi Durable 1.11.0 patch](../../../patches/@earendil-works__pi-durable@1.11.0.patch) also retains
+The [Pi Durable 1.12.0 patch](../../../patches/@earendil-works__pi-durable@1.12.0.patch) also retains
 two-stage payload-overflow recovery. It selects how much prior history to keep by UTF-8 byte budget
 and protects the current run, including its input. If the rebuilt request still exceeds payload
 limits, a second pass can compact up to the protected boundary when eligible history remains.
@@ -649,7 +659,7 @@ inspection delay remains unattributed, and device performance checks remain pend
 | --- | --- | --- |
 | Pi Code Mode `ranking.js` and Pi Durable `tool-search.js` | Chinese whole names and adjacent Han pairs remain discoverable with or without `Intl.Segmenter`. Pi Durable admits explicitly named deferred tools before ranked matches, even when their count exceeds `limit` | [piToolSearch.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piToolSearch.test.ts); upstream must satisfy Chinese and Latin cases and select exact names regardless of BM25 rank |
 | Pi Durable `writeOutput` and store-commit budget | Host boundary: textual console overflow stays in the private working cache, with pending writes counted at admission and the merged store bounded atomically at script settlement; explicit image outputs use managed artifacts. Neither path exposes an unmanaged device path | [piDurableTools.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piDurableTools.test.ts); require an upstream host-output API with atomic store quotas and cancellation/artifact ownership preserved |
-| Pi Durable `harness/compaction`, `harness/generation`, and `harness/types` | Payload-overflow recovery compacts older history to a byte budget, protects the current input, and tightens the compaction range if the rebuilt request still exceeds payload limits and eligible history remains | [piPayloadCompaction.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piPayloadCompaction.test.ts) covers current-input preservation and escalation for local and provider payload limits |
+| Pi Durable `harness/compaction`, `harness/generation`, and `harness/types` | Payload-overflow recovery compacts older history to a byte budget, protects the current input, and tightens the compaction range if the rebuilt request still exceeds payload limits and eligible history remains. The hook can rule out overflow without disabling Pi's normal retry policy. | [piPayloadCompaction.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piPayloadCompaction.test.ts) covers streamed throttling, current-input preservation and escalation for local and provider payload limits |
 | Pi AI structured diagnostics and retry | Preserve safe provider status, code, type, cause and retryability, including streamed terminal errors. Explicit subscription limits remain terminal. Transient failures, including transient 429s, retain retry classification alongside upstream continuation and error handling | [piProviderStreamErrors.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piProviderStreamErrors.test.ts), [PiDurableAgentRuntime.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/PiDurableAgentRuntime.test.ts); require candidate parity for those failure categories |
 | Pi AI Google signatures over Chat Completions | Protocol compatibility: capture streamed `extra_content.google.thought_signature` in the existing durable tool-call field and replay it only for the same provider, model and API; legacy encrypted reasoning remains in `reasoning_details` | [piApiAdapters.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piApiAdapters.test.ts); retire when upstream preserves Google tool signatures through streamed response parsing and replay, with cross-model isolation unchanged |
 | Pi AI Mistral thinking chunks over Chat Completions | Protocol compatibility: parse nested thinking/text chunk lists without coercion, retain optional reasoning signatures and closure metadata in Pi's existing signature field, and replay structured thinking only for the same provider, model and API; scalar reasoning and OpenRouter details keep their existing formats | [piMistralReasoning.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piMistralReasoning.test.ts); retire when upstream preserves streamed Mistral content and persisted reasoning through follow-up requests and tool continuations, with cross-model isolation unchanged |

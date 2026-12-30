@@ -1,3 +1,4 @@
+import { TaskCard } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactElement, type ReactNode, useLayoutEffect, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -9,7 +10,6 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { toAgentMessageDisplayParts } from '../../../agentParts';
 import { MessagePartRenderer } from '../../MessagePartRenderer';
 import { partitionMessageParts } from '../../partitionMessageParts';
-import { BrowserToolPart } from '../BrowserToolPart';
 import { GenericToolPart } from '../GenericToolPart';
 import { McpToolPart } from '../McpToolPart';
 import { MessageWebSearchContext, useMessageWebSearchStore } from '../MessageWebSearchContext';
@@ -55,6 +55,10 @@ jest.mock('@/frontend/data', () => ({
 }));
 const mockSetStringAsync = jest.fn().mockResolvedValue(true);
 const mockToastShow = jest.fn();
+const mockPreviewImage = jest.fn();
+jest.mock('@/frontend/appShell/filePreview', () => ({
+  useInlineImagePreview: () => (url: string) => mockPreviewImage(url),
+}));
 
 jest.mock('@/frontend/hooks/ssh', () => ({
   sshErrorLabel: () => 'ssh.error.command',
@@ -216,6 +220,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Image: (props: Record<string, unknown>) => <MockView {...props} />,
     TactilePressable: jest.requireActual('react-native').Pressable,
     MessagePart: {
+      Status: MockView,
       Section: ({
         title,
         action,
@@ -267,6 +272,29 @@ describe('tool message detail sheets', () => {
     mockToastShow.mockClear();
   });
 
+  it.each([
+    ['page', 'unchanged'],
+    ['unavailable', 'unavailable'],
+  ])(
+    'shows a settled browser outcome (%s) without exposing page or request data',
+    async (status, outcome) => {
+      const part = makeToolPart({
+        toolName: 'browser_use',
+        input: { command: { action: 'search', text: 'private query' } },
+        output: {
+          status,
+          ...(status === 'page' ? { outcome } : {}),
+          title: 'private title',
+          site: 'https://private.example',
+        },
+      });
+      await render(<MessagePartRenderer isStreaming={false} part={part} />);
+      expect(findText('browser.action.search · browser.result.' + outcome)).toHaveLength(1);
+      expect(findByTestID('browser-receipt').props.onPress).toBeUndefined();
+      expect(JSON.stringify(renderer?.toJSON())).not.toContain('private');
+    },
+  );
+
   it('opens generic tool details from the message status row', async () => {
     await render(
       <GenericToolPart
@@ -301,6 +329,57 @@ describe('tool message detail sheets', () => {
     await render(<GenericToolPart part={makeToolPart({ toolName: 'calculator' })} />);
 
     expect(findByTestID('tool-part-trigger').props.title).toBe('calculator');
+  });
+
+  it.each([
+    ['query_data', 'Duplicate header.'],
+    ['library_authorize_file', 'File version is stale.'],
+    ['create_workspace_folder', 'A new folder name is required.'],
+  ])(
+    'flags a rejected %s call and keeps the error in its detail sheet',
+    async (toolName, message) => {
+      const part = makeToolPart({
+        toolName,
+        toolRef: { source: 'builtin', capabilityId: toolName },
+        output: { status: 'error', message },
+      });
+      await render(<GenericToolPart part={part} />);
+      const trigger = findByTestID('tool-part-trigger');
+      expect(trigger.props).toMatchObject({
+        statusText: 'chat.tool.callError',
+        statusTone: 'danger',
+      });
+      await act(async () => trigger.props.onPress());
+      expect(findByTestID('mock-code-block').props.code).toContain(message);
+    },
+  );
+
+  it('leaves an unrelated tool with a matching name and payload alone', async () => {
+    const part = makeToolPart({
+      toolName: 'query_data',
+      output: { status: 'error', message: 'External data' },
+    });
+    await render(<GenericToolPart part={part} />);
+    expect(findByTestID('tool-part-trigger').props.statusText).toBeUndefined();
+  });
+
+  it('shows a saved file error from the summary without loading the full result', async () => {
+    const part = makeToolPart({
+      toolName: 'read_archive',
+      toolRef: { source: 'builtin', capabilityId: 'read_archive' },
+      deferredToolResult: {
+        sessionId: 's',
+        messageId: 'm',
+        toolCallId: 'call-1',
+        partId: 'p',
+        byteLength: 40000,
+      },
+      output: { status: 'error' },
+    });
+    mockReadToolOutput.mockClear();
+    await render(<GenericToolPart part={part} />);
+    expect(findByTestID('tool-part-trigger').props.statusText).toBe('chat.tool.callError');
+    expect(mockReadToolOutput).not.toHaveBeenCalled();
   });
 
   it('renders structured generic output as a highlighted JSON block', async () => {
@@ -799,7 +878,7 @@ describe('tool message detail sheets', () => {
     expect(findByTestID('mcp-tool-part-trigger').props.statusTone).toBe('danger');
   });
 
-  it('renders image output without an empty text body', async () => {
+  it('previews image output on press without an empty text body', async () => {
     await render(
       <McpToolPart
         part={makeToolPart({
@@ -818,8 +897,35 @@ describe('tool message detail sheets', () => {
         .findAllByType(View)
         .filter((node) => node.props.source === 'data:image/png;base64,AAAA') ?? [];
     expect(images).toHaveLength(1);
+    expect(mockPreviewImage).not.toHaveBeenCalled();
+    const preview = renderer!.root.findByProps({
+      accessibilityRole: 'imagebutton',
+      accessibilityLabel: 'chat.attachments.image',
+    });
+    act(() => preview.props.onPress());
+    expect(mockPreviewImage).toHaveBeenCalledWith('data:image/png;base64,AAAA');
     expect(findText('')).toHaveLength(0);
     expect(findText('chat.mcpTool.response')).toHaveLength(1);
+  });
+
+  it('shares one pending preview across images in the same tool result', async () => {
+    await render(
+      <McpToolPart
+        part={makeToolPart({
+          output: {
+            content: [
+              { data: 'AAAA', mimeType: 'image/png', type: 'image' },
+              { data: 'BBBB', mimeType: 'image/png', type: 'image' },
+            ],
+          },
+          toolName: 'mcp__exa__search',
+        })}
+      />,
+    );
+    await act(async () => findByTestID('mcp-tool-part-trigger').props.onPress());
+    const images = renderer!.root.findAllByType(TaskCard.Preview);
+    expect(images).toHaveLength(2);
+    expect(images[0].props.onPress).toBe(images[1].props.onPress);
   });
 
   it('shows the original tool_search error in details', async () => {
@@ -1302,39 +1408,5 @@ it('renders fetch copy for projected and partitioned aliased web_fetch tools', a
   const trigger = renderer.root.findByProps({ testID: 'web-search-tool-part-trigger' });
   expect(trigger.props.title).toBe('chat.builtinTool.web.fetch');
   expect(trigger.props.statusText).toBe('chat.webSearch.fetching');
-  await act(async () => renderer.unmount());
-});
-
-it('shows only the site and page receipt after browsing without exposing the query or page refs', async () => {
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(
-      <BrowserToolPart
-        part={makeToolPart({
-          toolName: 'browser_open',
-          input: { url: 'https://example.org/private?q=hidden', purpose: 'Read the documentation' },
-          output: {
-            status: 'page',
-            site: 'https://example.org',
-            title: 'Docs',
-            tab: 2,
-            tabs: 3,
-            revision: 'old-ref',
-          },
-        })}
-      />,
-    );
-  });
-  const trigger = renderer.root.findByProps({ testID: 'browser-tool-part-trigger' });
-  expect(trigger.props.title).toBe('browser.open · example.org');
-  await act(async () => {
-    trigger.props.onPress();
-  });
-  const text = JSON.stringify(renderer.toJSON());
-  expect(text).toContain('Read the documentation');
-  expect(text).toContain('Docs');
-  expect(text).toContain('2/3');
-  expect(text).not.toContain('private?q');
-  expect(text).not.toContain('old-ref');
   await act(async () => renderer.unmount());
 });

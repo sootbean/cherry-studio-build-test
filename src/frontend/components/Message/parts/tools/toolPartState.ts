@@ -128,6 +128,15 @@ export function resolveToolPartPlacement(part: ToolMessagePart): ToolPartPlaceme
   const lookupName = getBuiltInToolLookupName(part);
   const presentation = lookupName ? getBuiltInToolPresentation(lookupName) : undefined;
   switch (presentation?.placement) {
+    case 'browserReceipt': {
+      // A remote tool can share a wire name with a built-in browser command.
+      const source = part.toolRef?.source ?? getCherryToolType(part);
+      if (source && source !== 'builtin') return 'process';
+      // The live preview already shows work in progress. Keep only settled receipts here.
+      return part.state === 'approval-requested' || getToolDisplayState(part) === 'running'
+        ? 'invisible'
+        : 'process';
+    }
     case 'dispatchesOnOutput':
       return isDesktopDispatchToolPart(part) && part.state === 'output-available'
         ? 'dispatches'

@@ -192,18 +192,19 @@ describe('SidebarFooter', () => {
     expect(pressable).toBeTruthy();
   });
 
-  it('groups settings with the account, keeps new chat separate and reflects the selected destination', () => {
+  it('groups settings with the account in one chrome pill, keeps new chat separate and reflects the selected destination', () => {
     mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
     act(() => {
       renderer = create(atDestination());
     });
 
     const capsule = renderer.root.findByType(AvatarTrigger.Capsule);
+    const surface = capsule.findByType(Surface);
     const settingsBtn = () =>
       capsule.findByProps({ testID: 'sidebar-settings', accessibilityRole: 'button' });
+    expect(surface.props).toMatchObject({ interactive: true, shape: 'pill', tone: 'chrome' });
     expect(capsule.findByType(SidebarProfileButton)).toBeTruthy();
     expect(capsule.findAllByProps({ testID: 'sidebar-new-chat' })).toHaveLength(0);
-    expect(capsule.findByType(Surface).props.shape).toBe('pill');
     expect(settingsBtn().props.accessibilityState.selected).toBe(false);
     act(() => settingsBtn().props.onPress());
     expect(mockOpenSettings).toHaveBeenCalledTimes(1);
@@ -224,7 +225,11 @@ describe('SidebarFooter', () => {
     });
 
     const newChat = renderer.root.findByProps({ testID: 'sidebar-new-chat' });
-    expect(newChat.parent?.props).toMatchObject({ interactive: true, shape: 'pill' });
+    expect(newChat.parent?.props).toMatchObject({
+      interactive: true,
+      shape: 'pill',
+      tone: 'chrome',
+    });
     expect(newChat.findByType(SquarePenIcon)).toBeTruthy();
     expect(newChat.findByType(Text).props.children).toBe('navigation.newChatShort');
     expect(newChat.props.accessibilityLabel).toBe('navigation.newChatShort');

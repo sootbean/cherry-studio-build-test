@@ -315,6 +315,14 @@ export const CACHE_STORAGE_RESOURCES = {
     restoreReset: 'generic',
     clear: { kind: 'allowlisted', leases: [] },
   },
+  skillMarketplace: {
+    kind: 'cache',
+    name: 'skill-marketplace',
+    category: null,
+    resetOnProfileChange: true,
+    restoreReset: 'generic',
+    clear: { kind: 'allowlisted', leases: [] },
+  },
 
   // Staging & scratch guarded by dedicated leases
   backups: {
@@ -430,8 +438,8 @@ export const STORAGE_GENERATION_CACHE_DIRECTORIES: readonly string[] = cacheEntr
   (resource) => (resource.restoreReset === 'generic' ? [resource.name] : []),
 );
 
-export const PROFILE_RESET_CACHE_DIRECTORIES: readonly string[] = cacheEntries.flatMap(
-  (resource) => (resource.resetOnProfileChange ? [resource.name] : []),
+export const PROFILE_RESET_CACHE_DIRECTORIES: readonly string[] = cacheEntries.flatMap((resource) =>
+  resource.resetOnProfileChange ? [resource.name] : [],
 );
 
 export const ALLOWLISTED_TEMP_CACHE_SPECS: readonly AllowlistedTempCacheSpec[] =

@@ -19,6 +19,7 @@ type MarkdownTextProps = {
   fontSizeStep?: FontSizeStep;
   isStreaming?: boolean;
   markdown: string;
+  onLinkPress?: (url: string) => void;
   selectable?: boolean;
   selectionAction?: MarkdownSelectionAction;
 };
@@ -26,7 +27,7 @@ type MarkdownTextProps = {
 type MarkdownTextConfig = ReturnType<typeof useMarkdownTextConfig>;
 const MarkdownTextConfigContext = createContext<MarkdownTextConfig | null>(null);
 
-function useMarkdownTextConfig() {
+function useMarkdownTextConfig(onImagePress?: (url: string) => void) {
   const [fontSizeStep] = usePreference('ui.font_size_step');
   const { t } = useI18n();
   const accessibilityLabels = useMemo(
@@ -50,13 +51,16 @@ function useMarkdownTextConfig() {
     [t],
   );
   return useMemo(
-    () => ({ accessibilityLabels, fontSizeStep, selectionMenuLabels }),
-    [accessibilityLabels, fontSizeStep, selectionMenuLabels],
+    () => ({ accessibilityLabels, fontSizeStep, onImagePress, selectionMenuLabels }),
+    [accessibilityLabels, fontSizeStep, onImagePress, selectionMenuLabels],
   );
 }
 
-export function MarkdownTextConfigProvider({ children }: PropsWithChildren) {
-  const config = useMarkdownTextConfig();
+export function MarkdownTextConfigProvider({
+  children,
+  onImagePress,
+}: PropsWithChildren<{ onImagePress?: (url: string) => void }>) {
+  const config = useMarkdownTextConfig(onImagePress);
   return <MarkdownTextConfigContext value={config}>{children}</MarkdownTextConfigContext>;
 }
 
@@ -80,6 +84,7 @@ function ConfiguredMarkdownText({
   fontSizeStep,
   isStreaming = false,
   markdown,
+  onLinkPress = handleLinkPress,
   selectable = true,
   selectionAction,
 }: MarkdownTextProps & { config: MarkdownTextConfig }) {
@@ -94,7 +99,10 @@ function ConfiguredMarkdownText({
       fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? config.fontSizeStep)}
       isStreaming={isStreaming}
       markdown={markdown}
-      onLinkPress={handleLinkPress}
+      onImagePress={
+        config.onImagePress && /data:image\//i.test(markdown) ? config.onImagePress : undefined
+      }
+      onLinkPress={onLinkPress}
       blockRenderers={renderers}
       selectable={selectable}
       selectionAction={selectionAction}
