@@ -26,13 +26,11 @@ import { SidebarProfileButton } from '../SidebarProfileButton';
 // keep its final row reachable.
 export const SidebarFooter = memo(function SidebarFooter({
   accountMenuCovered,
-  overPhoto,
   covered,
   dockHeight,
   onDockHeightChange,
 }: {
   accountMenuCovered?: boolean;
-  overPhoto?: boolean;
   covered: boolean;
   dockHeight: number;
   onDockHeightChange: (height: number) => void;
@@ -59,7 +57,6 @@ export const SidebarFooter = memo(function SidebarFooter({
 
   return (
     <Drawer.Footer
-      overPhoto={overPhoto}
       dockHeight={dockHeight}
       onDockHeightChange={onDockHeightChange}
       isSelecting={isSelecting}
@@ -75,7 +72,7 @@ export const SidebarFooter = memo(function SidebarFooter({
       }
       selection={
         <>
-          <Surface interactive shape="pill">
+          <Surface interactive shape="pill" tone="chrome">
             <Drawer.Button
               accessibilityLabel={t('common.cancel')}
               accessibilityRole="button"
@@ -88,7 +85,7 @@ export const SidebarFooter = memo(function SidebarFooter({
               <Drawer.Caption role="cancel">{t('common.cancel')}</Drawer.Caption>
             </Drawer.Button>
           </Surface>
-          <Surface interactive shape="circle">
+          <Surface interactive shape="circle" tone="chrome">
             <Drawer.Button
               accessibilityLabel={
                 isDeleting
@@ -290,7 +287,7 @@ function NewChatButton({ disabled, onPress }: { disabled: boolean; onPress?: () 
   const label = t('navigation.newChatShort');
 
   return (
-    <Surface interactive shape="pill">
+    <Surface interactive shape="pill" tone="chrome">
       <Drawer.Button
         accessibilityLabel={label}
         accessibilityRole="button"

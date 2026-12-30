@@ -225,7 +225,7 @@ function CapsuleButton({
 function Capsule({ children }: PropsWithChildren) {
   return (
     <View className="min-w-0 shrink">
-      <Surface interactive shape="pill">
+      <Surface interactive shape="pill" tone="chrome">
         <View className="min-h-11 android:min-h-12 flex-row items-center">{children}</View>
       </Surface>
     </View>

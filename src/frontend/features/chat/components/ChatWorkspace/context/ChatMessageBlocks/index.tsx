@@ -1,4 +1,4 @@
-import { Typography, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
+import { CardContent, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
 import {
   createContext,
   lazy,
@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
 
@@ -87,9 +88,9 @@ export function previousCard(
 function IncompleteAnswer({ source }: { source: string }) {
   const { t } = useI18n();
   return (
-    <Typography.Description>
+    <CardContent.Description>
       {interruptedSummary(source, t('chat.interactive.incomplete'))}
-    </Typography.Description>
+    </CardContent.Description>
   );
 }
 
@@ -105,10 +106,31 @@ function NativeCard({
   partKey: string;
 }) {
   const history = use(History);
+  // A fence can close before its answer succeeds. Only the original, completed
+  // assistant block may issue actions, even if a translated copy is on screen.
+  const parts = useSyncExternalStore(history.subscribe, () => {
+    const item = history.read().find((message) => message.id === messageId);
+    return item?.role === 'assistant' &&
+      item.status === 'success' &&
+      item.agentSessionId === sessionId
+      ? item.data.parts
+      : undefined;
+  });
+  const confirmed = useMemo(() => {
+    const group = parts && answerBlocks(parts).find((answer) => answer.partKey === partKey);
+    return !!group?.blocks.some(
+      (entry) =>
+        entry.kind === 'block' &&
+        !entry.pending &&
+        entry.key === block.blockKey &&
+        entry.source === block.source,
+    );
+  }, [parts, partKey, block.blockKey, block.source]);
   const { copyAssistantMessage, shareAssistantMessage } = useAssistantMessageActions();
   const host = useMemo<CardHost>(
     () => ({
       ...cardMedia(history, messageId),
+      confirmed,
       open: (url) => void openExternalUrl(url),
       share: () => shareAssistantMessage({ messageId }),
       copy: async (text) => {
@@ -132,11 +154,12 @@ function NativeCard({
       previous: () => previousCard(history.read(), sessionId, messageId),
       subscribeHistory: history.subscribe,
     }),
-    [copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
+    [confirmed, copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
   );
   return (
     <Card
-      {...block}
+      source={block.source}
+      isStreaming={block.isStreaming}
       fallback={<IncompleteAnswer source={block.source} />}
       host={host}
       scope={cardScope(sessionId, messageId, partKey, block.blockKey)}
