@@ -2,10 +2,8 @@ import { type RefObject, useMemo, useState, useSyncExternalStore } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
-import { useLiquidBackdropId } from '../../../../utils/liquid-backdrop-context';
 import { BackgroundPressArea } from '../../../background-press';
 import { SurfaceFrame } from '../../../surface/surface-frame';
-import { resolveAndroidGlassSurface } from '../../../surface/surface-frame/android-glass-surface';
 import type { ComposerInputHandle, ComposerLabels, ComposerProps } from '../../composer.types';
 import {
   ComposerActionsContext,
@@ -53,6 +51,9 @@ const defaultLabels: ComposerLabels = {
   send: 'Send message',
   stop: 'Stop generating',
 };
+
+const COMPOSER_SHADOW_CLASS_NAME =
+  'shadow-sm shadow-constant-black/8 dark:shadow-constant-black/35';
 
 const HIDDEN_FIELD_FOCUS_STYLE = {
   height: 0,
@@ -178,8 +179,9 @@ function ComposerRoot({
   testID,
   value,
 }: ComposerProps) {
-  const isExpansionPresented = useComposerExpansion()?.state.isPresented ?? false;
-  const backdropId = useLiquidBackdropId();
+  const expansion = useComposerExpansion();
+  const isExpansionPresented = expansion?.state.isPresented ?? false;
+  const isExpansionPresentedSignal = expansion?.meta.isPresentedSignal;
   const resolvedCanSend = canSend ?? value.trim().length > 0;
   const stop = streaming ? onStop : undefined;
   const hasSeparateStop = !!stop && stopPlacement === 'beside-send';
@@ -197,22 +199,40 @@ function ComposerRoot({
   const isAndroid = Platform.OS === 'android';
   const [focusStore] = useState(() => new ComposerFocusStore());
   const [isMorphHeld, setIsMorphHeld] = useState(false);
+  const isMorphHeldSignal = useSharedValue(false);
   const morphShift = useSharedValue(0);
   const morphContext = useMemo<ComposerMorphContextValue | null>(
-    () => (isAndroid ? { isMorphHeld, morphShift, setMorphHeld: setIsMorphHeld } : null),
-    [isAndroid, isMorphHeld, morphShift],
+    () =>
+      isAndroid
+        ? { isMorphHeld, isMorphHeldSignal, morphShift, setMorphHeld: setIsMorphHeld }
+        : null,
+    [isAndroid, isMorphHeld, isMorphHeldSignal, morphShift],
   );
   const isAndroidMorphActive = isAndroid && isMorphHeld && !isExpansionPresented;
   const androidMorphShiftStyle = useAnimatedStyle(() => {
-    const shift = isAndroidMorphActive ? morphShift.get() : 0;
+    const active =
+      isAndroid && isMorphHeldSignal.get() && !(isExpansionPresentedSignal?.get() ?? false);
+    const shift = active ? morphShift.get() : 0;
     return {
       transform: [{ translateY: shift === 0 ? 0 : shift }],
+    };
+  });
+  const androidShadowStyle = useAnimatedStyle(() => {
+    if (!isAndroid || (isExpansionPresentedSignal?.get() ?? false)) {
+      return { opacity: 0 };
+    }
+    if (!isMorphHeldSignal.get()) {
+      return { opacity: 1 };
+    }
+    const shift = morphShift.get();
+    return {
+      opacity: shift <= 0 ? 1 : Math.max(0, 1 - shift / 12),
     };
   });
   const surfaceLayer = (
     <>
       <SurfaceFrame
-        className="border border-border bg-card"
+        className="border border-transparent bg-card dark:border-border-subtle"
         cornerRadius={surfaceRadius}
         style={styles.surfaceFill}
       />
@@ -247,29 +267,34 @@ function ComposerRoot({
   return (
     <View pointerEvents="box-none" style={style} testID={testID}>
       {isAndroid ? (
-        <View
-          className={
-            isExpansionPresented || isAndroidMorphActive || resolveAndroidGlassSurface(backdropId)
-              ? undefined
-              : 'android:shadow-sm'
-          }
-          collapsable={false}
-          pointerEvents="auto"
-          style={[
-            styles.surfaceBackground,
-            !isExpansionPresented && styles.surfaceShadowShape,
-            isAndroidMorphActive && styles.surfaceMorphClip,
-          ]}
-        >
-          <Animated.View style={[styles.surfaceFill, androidMorphShiftStyle]}>
-            {surfaceLayer}
-          </Animated.View>
-        </View>
+        <>
+          {!isExpansionPresented ? (
+            <Animated.View
+              className={COMPOSER_SHADOW_CLASS_NAME}
+              collapsable={false}
+              pointerEvents="none"
+              style={[styles.surfaceBackground, styles.surfaceShape, androidShadowStyle]}
+            />
+          ) : null}
+          <View
+            collapsable={false}
+            pointerEvents="auto"
+            style={[
+              styles.surfaceBackground,
+              !isExpansionPresented && styles.surfaceShape,
+              isAndroidMorphActive && styles.surfaceMorphClip,
+            ]}
+          >
+            <Animated.View style={[styles.surfaceFill, androidMorphShiftStyle]}>
+              {surfaceLayer}
+            </Animated.View>
+          </View>
+        </>
       ) : (
         <View
-          className={isExpansionPresented ? undefined : 'ios:shadow-field android:shadow-sm'}
+          className={isExpansionPresented ? undefined : COMPOSER_SHADOW_CLASS_NAME}
           pointerEvents="auto"
-          style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShadowShape]}
+          style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShape]}
         >
           {surfaceLayer}
         </View>
@@ -306,7 +331,7 @@ const styles = StyleSheet.create({
   surfaceMorphClip: {
     overflow: 'hidden',
   },
-  surfaceShadowShape: {
+  surfaceShape: {
     borderCurve: 'continuous',
     borderRadius: surfaceRadius,
   },

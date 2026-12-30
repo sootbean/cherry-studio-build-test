@@ -1,11 +1,9 @@
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import {
   Button,
   ContentState,
   Section,
   Typography,
   EmptyIllustration,
-  Glyph,
   Catalog,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
@@ -13,6 +11,7 @@ import { useRouter } from 'expo-router';
 
 import { useAppSearch } from '@/frontend/appShell/search';
 import { ManagedMark, useManagedLabel, withResourcePolicy } from '@/frontend/components/Policy';
+import { SkillMark } from '@/frontend/components/SkillMark';
 import { useApiClient } from '@/frontend/data';
 import { useSkillsApi } from '@/frontend/hooks/skill';
 import { useI18n } from '@/frontend/i18n';
@@ -131,9 +130,9 @@ function InstalledSkillRowView({ onPress, skill }: { onPress: () => void; skill:
           <ManagedMark />
         </Inline>
       }
+      leading={<SkillMark size="compact" sourceUrl={skill.sourceUrl} />}
       onPress={onPress}
       testID={`skill-${skill.id}`}
-      trailing={<Glyph icon={ChevronRightIcon} size="control" tone="muted" />}
     />
   );
 }

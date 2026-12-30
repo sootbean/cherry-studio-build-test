@@ -159,6 +159,9 @@ export type Interpolations = {
   'library.selection.moveResult': 'failed' | 'moved' | 'unchanged';
   'library.selection.moveResultUnavailable': 'failed' | 'moved' | 'unchanged';
   'library.transcription.saved': 'name';
+  'library.upload.partialFailed': 'failed' | 'uploaded';
+  'library.upload.progress': 'completed' | 'total';
+  'marketplace.skills.sourcePicker': 'name';
   'mcp.apps.toolApproval': 'name';
   'mcp.interaction.title': 'name';
   'mcp.prompts.argumentTitle': 'name';
@@ -177,6 +180,7 @@ export type Interpolations = {
   'miniApps.runner.fixErrorPrompt': 'appId' | 'error' | 'name';
   'modelPicker.multiSelect.title': 'max' | 'selected';
   'navigation.deviceSwitcher': 'name';
+  'notificationCenter.unreadLabel': 'total';
   'onboarding.model.savedFallback': 'reason';
   'onboarding.step': 'current';
   'painting.board.deleteMessage': 'count';
@@ -208,6 +212,7 @@ export type Interpolations = {
   'plugins.connectSuccess': 'name';
   'plugins.connectTitle': 'name';
   'plugins.disconnectTitle': 'name';
+  'recovery.diagnostics.uploaded': 'reportId';
   'remoteAgent.connected': 'name';
   'remoteAgent.downloading': 'progress';
   'remoteAgent.form.action.allowAlwaysHost': 'host';

@@ -26,7 +26,7 @@ import {
   getBuiltInToolLookupName,
   isDesktopDispatchToolPart,
   isGeneratingImageToolPart,
-  isProviderWebSearchToolPart,
+  resolveToolPartPlacement,
   isRecord,
   isSubagentToolPart,
   isWebSearchToolPart,
@@ -54,7 +54,7 @@ export function ToolPartRenderer({
   const lookupName = getBuiltInToolLookupName(part);
   const presentation = lookupName ? getBuiltInToolPresentation(lookupName) : undefined;
   if (presentation?.renderer === 'skill') return <SkillToolPart {...detailProps} />;
-  if (isProviderWebSearchToolPart(part)) {
+  if (resolveToolPartPlacement(part) === 'invisible') {
     return null;
   }
 
@@ -75,6 +75,8 @@ export function ToolPartRenderer({
   }
 
   switch (presentation?.renderer) {
+    case 'browser':
+      return <BrowserToolPart part={part} />;
     case 'writeFile':
       return (
         <ContentStack gap="compact">
@@ -97,8 +99,6 @@ export function ToolPartRenderer({
       return <TranscribeAudioToolPart part={part} />;
     case 'runJs':
       return <RunJsToolPart {...detailProps} />;
-    case 'browser':
-      return <BrowserToolPart {...detailProps} />;
     case 'sshExecute':
       return <SshToolPart {...detailProps} />;
     case 'generateImage':

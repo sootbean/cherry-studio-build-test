@@ -2,37 +2,14 @@ import path from 'node:path';
 
 import type { OxlintOverride } from 'oxlint';
 
+import {
+  cherryUiKeyboardLayoutPrimitives,
+  cherryUiLayoutClipPrimitives,
+} from './motionExemptions.ts';
+
 export const appSourceFiles = ['src/**/*.{ts,tsx}'];
 export const uiPackageFiles = ['packages/ui/src/**/*.{ts,tsx}'];
 const uiIgnores = ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories/**'];
-
-// Only these CherryUI primitives own measured layout clips or keyboard space.
-// All other package and product files retain the animated layout guard.
-const cherryUiLayoutClipPrimitives = [
-  'packages/ui/src/components/answer-carousel/use-reader-clip.ts',
-  'packages/ui/src/components/anchored-drawer/index.tsx',
-  'packages/ui/src/components/bottom-sheet/index.tsx',
-  'packages/ui/src/components/composer/components/composer-dock/index.tsx',
-  'packages/ui/src/components/composer/components/composer-editor/index.tsx',
-  'packages/ui/src/components/composer/components/morph-menu/index.tsx',
-  'packages/ui/src/components/disclosure/disclosure-content/index.tsx',
-  'packages/ui/src/components/docked-panel/use-panel-clip.ts',
-  'packages/ui/src/components/drawer/use-branch-canvas.ts',
-  'packages/ui/src/components/effort-picker/use-effort-clip.ts',
-  'packages/ui/src/components/image-editor/image-crop-canvas/index.tsx',
-  'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
-  'packages/ui/src/components/menu/anchored-menu-surface/index.tsx',
-  'packages/ui/src/layout/keyboard-spacer/index.tsx',
-];
-
-// Only these CherryUI primitives legitimately own measured modal/sheet/overlay viewport clips
-// driven by keyboard or panel-height signals. Do not add composer or docked-panel handle files.
-const cherryUiKeyboardLayoutPrimitives = [
-  'packages/ui/src/components/bottom-sheet/index.tsx',
-  'packages/ui/src/components/docked-panel/use-panel-clip.ts',
-  'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
-  'packages/ui/src/layout/keyboard-spacer/index.tsx',
-];
 
 const productOnlyRules = new Set([
   'no-presentation-props',
@@ -75,23 +52,21 @@ export function uiRuleOverrides(files: string[]): OxlintOverride[] {
   return Object.entries(namespaces).flatMap(([namespace, names]) =>
     names
       .filter((name) => isProduct || !productOnlyRules.has(name))
-      .map(
-        (name): OxlintOverride => ({
-          files:
-            namespace === 'cherry-ui' &&
-            !productOnlyRules.has(name) &&
-            !['no-raw-black-white', 'no-arbitrary-pixel-size'].includes(name)
-              ? frontendOnlyFiles
-              : files,
-          excludeFiles:
-            !isProduct && name === 'no-layout-animated-style'
-              ? [...uiIgnores, ...cherryUiLayoutClipPrimitives]
-              : !isProduct && name === 'no-keyboard-layout-animated-style'
-                ? [...uiIgnores, ...cherryUiKeyboardLayoutPrimitives]
-                : uiIgnores,
-          rules: { [`${namespace}/${name}`]: 'error' },
-        }),
-      ),
+      .map((name): OxlintOverride => ({
+        files:
+          namespace === 'cherry-ui' &&
+          !productOnlyRules.has(name) &&
+          !['no-raw-black-white', 'no-arbitrary-pixel-size'].includes(name)
+            ? frontendOnlyFiles
+            : files,
+        excludeFiles:
+          !isProduct && name === 'no-layout-animated-style'
+            ? [...uiIgnores, ...cherryUiLayoutClipPrimitives]
+            : !isProduct && name === 'no-keyboard-layout-animated-style'
+              ? [...uiIgnores, ...cherryUiKeyboardLayoutPrimitives]
+              : uiIgnores,
+        rules: { [`${namespace}/${name}`]: 'error' },
+      })),
   );
 }
 
@@ -256,6 +231,20 @@ const symbolImportRestrictions: SymbolImportRestriction[] = [
     exemptFiles: ['packages/ui/src/motion-preferences.ts'],
     message:
       "Use useLiveReducedMotion or useAmbientMotion from '@cherrystudio/ui/motion-preferences'.",
+  },
+  {
+    packageName: 'expo-glass-effect',
+    importName: 'isLiquidGlassAvailable',
+    exemptFiles: ['packages/ui/src/materials/glass-capability.ts'],
+    message:
+      "Use supportsLiquidGlass or useGlassCapabilities from '@cherrystudio/ui/materials' instead of probing expo-glass-effect directly.",
+  },
+  {
+    packageName: 'expo-glass-effect',
+    importName: 'isGlassEffectAPIAvailable',
+    exemptFiles: ['packages/ui/src/materials/glass-capability.ts'],
+    message:
+      "Use supportsLiquidGlass or useGlassCapabilities from '@cherrystudio/ui/materials' instead of probing expo-glass-effect directly.",
   },
 ];
 
