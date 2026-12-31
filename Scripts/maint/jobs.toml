@@ -1,0 +1,569 @@
+# Provenance maintenance registry — read by Scripts/maint/maint.py.
+#
+# Every script under the [scan] roots must be either named by a job (in `run`,
+# `check` or `files`) or listed under [ignore]. Anything else shows up as
+# "unregistered" in `maint status`, the dashboard and the CI tracking issue.
+#
+# Job keys:
+#   title, category, description
+#   run       command, run from the repo root. A string runs in bash; a list runs directly.
+#   check     command whose exit code decides staleness: 0 current, 1 stale, other = error.
+#             The last output line (or the first matching `reason_pattern`) is the reason.
+#             Exit 0 also overrides the `inputs` rule: the check has looked at the outputs,
+#             so an input that changed without changing them is not stale.
+#   mode      "auto": deterministic and safe for CI / the launchd schedule to run and PR.
+#             "manual": needs judgement, secrets or your machine; only ever reported.
+#   inputs    globs; stale when one changed in a commit newer than the outputs' last commit,
+#             unless the job has a `check` and it passes.
+#             Scripts named in `run`/`check` count as inputs automatically.
+#   outputs   globs of committed files the job writes.
+#   max_age   "30d", "12h", "2w": stale when the outputs (or the last successful run on
+#             this machine) are older than this.
+#   needs     network | macos | submodules | env:VAR | py:module | path:relative/path | <tool on PATH>
+#   files     extra globs this job owns (helpers it calls), so they don't count as unregistered.
+#   args_hint shown next to the command for jobs that take arguments.
+#   cli_only  true: the dashboard shows the command but won't run it (uploads, secrets, prompts).
+# A job with no inputs/outputs/max_age/check is "on demand": listed, never stale.
+
+[scan]
+roots = ["Scripts", "CoresRetro/RetroArch/scripts"]
+extensions = [".py", ".sh", ".rb", ".swift", ".bash", ".js", ".pl"]
+skip_dirs = ["__pycache__", ".build"]
+
+[ignore]
+paths = [
+  # Xcode build phases call these by path.
+  "Scripts/build-phases/set_bundle_build_number.sh",
+  "Scripts/build-phases/setup_env.sh",
+  # Called by the PVAzahar / PVDolphin Xcode build phases; its tests run directly.
+  "Scripts/cores/build_slice.py",
+  "Scripts/cores/tests/test_build_slice.py",
+  "Scripts/tests/test_check_core_sdk.py",
+  "Scripts/tests/test_check_shipping_vs_dev.py",
+  "Scripts/tests/test_ci_core_manifest.py",
+  "Scripts/tests/test_core_package_modules.py",
+  "Scripts/tests/test_create_ci_target_patterns.py",
+  "Scripts/tests/test_prune_dead_project_refs.py",
+  "Scripts/tests/test_refresh_spm.py",
+  "Scripts/tests/test_swap_core_to_package.py",
+  # Verifies the signed package exported by release.sh.
+  "Scripts/release/verify-catalyst-distribution.py",
+  # Only meaningful inside GitHub Actions.
+  "Scripts/ci/ci-core-manifest.py",
+  "Scripts/ci/ci-init-submodules.sh",
+  "Scripts/ci/prepare-wrapper-paths.sh",
+  "Scripts/ci/ci-local-dylib-alert.sh",
+  "Scripts/ci/ci-pr-build-comment.sh",
+  "Scripts/ci/print-build-failure-logs.sh",
+  "Scripts/ci/setup-github-project.sh",
+  # Developer one-offs that need hand-picked arguments.
+  "Scripts/dev/StikDebug/provenance.js",
+  "Scripts/dev/create_ci_target.rb",
+  "Scripts/dev/dylibsToFramework.sh",
+  "Scripts/dev/prune_cores.rb",
+  "Scripts/dev/refresh_spm.py",
+  "Scripts/dev/swap_core_to_package.rb",
+  "Scripts/dev/ralph-loop.sh",
+  # Runs per pull request in auto-translate.yml, from the PR's string diff.
+  "Scripts/generators/auto_translate.py",
+  # Slang shader library fetch/unpack, run by the app targets' "Embed slang shaders" build phase.
+  "Scripts/shaders/embed_slang_shaders.sh",
+  "Scripts/shaders/fetch_slang_shaders.py",
+  "Scripts/shaders/tests/test_fetch_slang_shaders.py",
+  # PVLookup database fetch (copy of Provenance-Emu/PVLookup's canonical script), run by the app
+  # targets' "Embed lookup databases" build phase and by CI.
+  "Scripts/lookup/embed_lookup_databases.sh",
+  "Scripts/lookup/fetch-lookup-databases.sh",
+  # RetroArch core download and packaging, run by the Xcode build.
+  "CoresRetro/RetroArch/scripts/get-modules.sh",
+  "CoresRetro/RetroArch/scripts/make_frameworks.sh",
+  "CoresRetro/RetroArch/scripts/make_frameworks_retroarch.sh",
+  "CoresRetro/RetroArch/scripts/catalyst-cores.py",
+  "CoresRetro/RetroArch/scripts/build-catalyst-deps.sh",
+  "CoresRetro/RetroArch/scripts/armsx2-resources.sh",
+  "CoresRetro/RetroArch/scripts/code-sign-cores.sh",
+  "CoresRetro/RetroArch/scripts/validate_frameworks.sh",
+]
+
+# ─────────────────────────────────────────────────────────── generated files
+
+[jobs.slang-shader-validation]
+title = "Slang shader validation"
+category = "Generated files"
+description = "Loads and renders every bundled slang preset on this Mac's GPU; failures are excluded from the app's shader browser."
+run = ["bash", "Scripts/shaders/validate_slang_shaders.sh"]
+mode = "manual"
+inputs = ["Scripts/shaders/slang-shaders.lock.json", "PVShaders/Library/**", "PVShaders/Package.swift", "PVShaders/Sources/pvshader-validate/**"]
+outputs = ["Scripts/shaders/slang-shaders-excluded.json"]
+needs = ["network", "macos", "swift"]
+
+[jobs.bezel-audit]
+title = "Bezel preset review sheet"
+category = "Audits"
+description = "Renders every bezel and border preset of a fetched slang library on this Mac's GPU and writes an HTML sheet for choosing the TV bezel presets."
+run = ["python3", "Scripts/shaders/audit_bezels.py"]
+args_hint = "SLANG_LIBRARY OUTPUT_DIRECTORY [--reuse] [--preset ID]"
+needs = ["macos", "xcrun"]
+files = ["Scripts/shaders/bezel-audit/**"]
+
+[jobs.contributors]
+title = "Contributors list"
+category = "Generated files"
+description = "Rebuilds CONTRIBUTORS.md from git history and Gravatar."
+run = ["python3", "Scripts/generators/generate_contributors.py"]
+mode = "auto"
+outputs = ["CONTRIBUTORS.md"]
+max_age = "30d"
+needs = ["network", "py:requests"]
+
+[jobs.core-lists]
+title = "RetroArch core URL lists"
+category = "Generated files"
+description = "Regenerates the per-target core URL lists and xcfilelists from cores.yml."
+run = ["python3", "Scripts/generators/generate_core_lists.py", "generate"]
+mode = "auto"
+inputs = ["CoresRetro/RetroArch/scripts/cores.yml"]
+outputs = ["CoresRetro/RetroArch/scripts/urls*.txt", "CoresRetro/RetroArch/scripts/output_*.xcfilelist"]
+
+[jobs.core-lists-urls]
+title = "Check every core URL resolves"
+category = "Generated files"
+description = "HTTP HEAD on every URL in cores.yml; run after bumping the buildbot pin."
+run = ["python3", "Scripts/generators/generate_core_lists.py", "validate"]
+needs = ["network"]
+
+[jobs.core-manager]
+title = "CoreManager (Swift) validation"
+category = "Generated files"
+description = """Swift port of generate_core_lists.py. Both exist today; the Python one is what
+the Makefile, cores.yml and get-modules.sh use. Retire one of them."""
+run = "swift run --package-path Scripts/generators/CoreManager CoreManager validate"
+files = ["Scripts/generators/CoreManager/**"]
+needs = ["swift", "network"]
+
+[jobs.default-skins]
+title = "Default controller skins"
+category = "Generated files"
+description = "Regenerates the bundled DeltaSkin files for physical controllers."
+run = ["python3", "Scripts/generators/generate_default_skins.py"]
+mode = "auto"
+outputs = ["PVUI/Sources/PVUIBase/Resources/DefaultSkins/**"]
+
+[jobs.licenses]
+title = "License manifest"
+category = "Generated files"
+description = "LICENSES.md and licenses.json from every Core.plist (also runs on push in generate-licenses.yml)."
+run = ["python3", "Scripts/generators/generate_licenses.py"]
+mode = "auto"
+# Match wrapper pins as well as manifests still tracked directly.
+inputs = ["Cores/*", "Cores/*/**/Core.plist", "CoresRetro/**/Core.plist"]
+outputs = ["LICENSES.md", "Scripts/generators/licenses.json"]
+
+[jobs.license-gaps]
+title = "Cores missing license data"
+category = "Generated files"
+description = "Cores whose Core.plist lacks PVLicense or PVCopyrightHolder. Fill them in by hand."
+check = ["python3", "Scripts/generators/generate_licenses.py", "--check"]
+reason_pattern = "^CHECK:"
+mode = "manual"
+
+[jobs.controls-audit]
+title = "Controller mapping audit"
+category = "Generated files"
+description = "docs/controller-mapping-audit.md: which GameController button drives each input, per native core."
+run = ["python3", "Scripts/audits/audit_controls.py"]
+# Most bridge commits move no button (save states, video, audio), so the report is compared
+# instead of trusting commit order. No `needs`: the bridges inside submodules bind no
+# GameController inputs, and the script stops if the report ever lists one that is absent.
+check = ["python3", "Scripts/audits/audit_controls.py", "--check"]
+mode = "auto"
+inputs = ["Cores/*/**/*Bridge*.m", "Cores/*/**/*Bridge*.mm"]
+outputs = ["docs/controller-mapping-audit.md"]
+
+[jobs.skin-catalog]
+title = "Delta skin catalog"
+category = "Generated files"
+description = "Scrapes community skin sites into the bundled catalog_seed.json."
+run = """python3 Scripts/generators/scrape_skin_catalog.py --source all --skip-validation \
+  --output Scripts/generators/catalog_seed.json \
+  && cp Scripts/generators/catalog_seed.json PVUI/Sources/PVUIBase/Resources/catalog_seed.json"""
+mode = "auto"
+outputs = ["Scripts/generators/catalog_seed.json", "PVUI/Sources/PVUIBase/Resources/catalog_seed.json"]
+max_age = "14d"
+needs = ["network", "py:requests", "py:bs4"]
+
+[jobs.uti]
+title = "File types (UTIs) in Info.plist"
+category = "Generated files"
+description = """Merges the file types derived from systems.plist into each app Info.plist:
+adds missing UTExported/ImportedTypeDeclarations and CFBundleDocumentTypes entries and
+tops up the extension lists of the generated ones. Hand-added declarations are never removed.
+Manual because it edits shipped Info.plists: review the diff, since new extensions
+become file types the app claims."""
+run = """python3 Scripts/generators/generate_uti_declarations.py --update-plist \
+  Provenance/Provenance-Info.plist Provenance/Provenance-AppStore-Info.plist \
+  "Provenance/Provenance-Lite (AppStore)-Info.plist" Provenance/Provenance-Lite-Info.plist \
+  Provenance/Provenance-UnderDevelopment-Info.plist \
+  ProvenanceTV/ProvenanceTV-AppStore-Info.plist ProvenanceTV/ProvenanceTV-Lite-Info.plist"""
+check = """python3 Scripts/generators/generate_uti_declarations.py --check --update-plist \
+  Provenance/Provenance-Info.plist Provenance/Provenance-AppStore-Info.plist \
+  "Provenance/Provenance-Lite (AppStore)-Info.plist" Provenance/Provenance-Lite-Info.plist \
+  Provenance/Provenance-UnderDevelopment-Info.plist \
+  ProvenanceTV/ProvenanceTV-AppStore-Info.plist ProvenanceTV/ProvenanceTV-Lite-Info.plist"""
+mode = "manual"
+inputs = ["PVLibrary/Sources/PVLibrary/Resources/systems.plist"]
+outputs = ["Provenance/*-Info.plist", "ProvenanceTV/*-Info.plist"]
+
+[jobs.systems-docs]
+title = "Systems table (Markdown)"
+category = "Generated files"
+description = "Prints a Markdown table of every system in systems.plist."
+run = ["python3", "Scripts/generators/systems.py", "PVLibrary/Sources/PVLibrary/Resources/systems.plist"]
+
+[jobs.cheatdb]
+title = "Libretro cheat database"
+category = "Generated files"
+description = "Rebuilds the cheat database from libretro-database into build/cheatdb/, for publishing as a PVLookup databases release asset (the app bundles the one pinned in Scripts/lookup/databases.lock.json)."
+run = ["make", "update-cheatdb"]
+files = ["Scripts/generators/generate_cheatdb.py"]
+needs = ["network", "git"]
+
+[jobs.core-versions]
+title = "Native core versions in Core.plist"
+category = "Generated files"
+description = """Compares each native core's Core.plist version with its submodule source.
+Scans every submodule (several minutes), so it is on demand rather than a check."""
+run = ["python3", "Scripts/generators/update_core_versions.py"]
+args_hint = "[--fix]"
+needs = ["submodules"]
+
+[jobs.changelog]
+title = "Changelog [Unreleased] section"
+category = "Generated files"
+description = "Adds conventional commits since the last tag to CHANGELOG.md. Run at release time."
+run = ["make", "generate-changelog"]
+files = ["Scripts/generators/changelog_generate_entries.py", "Scripts/generators/changelog_update_file.py"]
+
+# ─────────────────────────────────────────────────────────── RetroArch cores
+
+[jobs.ra-nightly-pin]
+title = "RetroArch buildbot pin"
+category = "RetroArch cores"
+description = """Reports newer libretro nightly dylibs than the date pinned in cores.yml.
+As of 2026-10-06 cores.yml sets no pinned_date, so builds always take the latest nightly
+(not reproducible) and this stays current. Pin with update-dylib-pins.sh to make it bite."""
+check = ["CoresRetro/RetroArch/scripts/check-dylib-updates.sh"]
+run = ["CoresRetro/RetroArch/scripts/check-dylib-updates.sh", "--update"]
+mode = "manual"
+needs = ["network"]
+files = ["CoresRetro/RetroArch/scripts/update-dylib-pins.sh"]
+
+[jobs.local-dylibs]
+title = "Custom-built core dylibs"
+category = "RetroArch cores"
+description = "flycast-jitless and other `local: true` cores live in the private dylib store."
+run = ["CoresRetro/RetroArch/scripts/local-dylibs.sh", "list"]
+args_hint = "upload|fetch|list [core…]"
+needs = ["gh"]
+
+[jobs.ra-core-licenses]
+title = "RetroArch core licenses"
+category = "RetroArch cores"
+description = "Syncs CoresRetro/RetroArch/Core.plist license fields from libretro-super's .info files."
+run = ["python3", "CoresRetro/RetroArch/scripts/update_core_licenses.py"]
+mode = "manual"
+outputs = ["CoresRetro/RetroArch/Core.plist"]
+max_age = "90d"
+needs = ["path:CoresRetro/RetroArch/libretro-super/dist/info"]
+
+[jobs.ra-script-tests]
+title = "RetroArch script tests"
+category = "RetroArch cores"
+run = ["CoresRetro/RetroArch/scripts/tests/run_tests.sh"]
+files = ["CoresRetro/RetroArch/scripts/tests/*.sh"]
+
+[jobs.dev-manifest]
+title = "Dev workspace manifest checks"
+category = "Audits"
+description = "Tuist helper tables: libretro names enabled in cores.yml, core paths exist, no duplicate local package."
+check = ["Scripts/dev/check_dev_manifest.sh"]
+files = ["Dev/Tests/ManifestChecks/main.swift", "Tuist/ProjectDescriptionHelpers/*.swift"]
+needs = ["macos", "mise"]
+mode = "manual"
+
+[jobs.skinkit-alignment]
+title = "SkinKit consumer revision alignment"
+category = "Audits"
+description = "Checks exact SkinKit releases or immutable revisions and tracked resolver pins across Provenance, iFly and iCube."
+run = ["python3", "Scripts/dev/check_skinkit_alignment.py"]
+args_hint = "--expected-revision <full-SHA> [--expected-version <version>] [--ifly <checkout>] [--icube <checkout>]"
+needs = ["git"]
+mode = "manual"
+cli_only = true
+
+[jobs.skinkit-alignment-tests]
+title = "SkinKit release alignment regression tests"
+category = "Audits"
+run = ["python3", "Scripts/tests/test_skinkit_alignment.py"]
+needs = ["git"]
+
+[jobs.netplay-hub-smoke]
+title = "Netplay hub simulator smoke checks"
+category = "Audits"
+description = "Exercises the installed app's library and game-context netplay entry points, retaining screenshots and XCTest results."
+run = ["python3", "Scripts/dev/run_netplay_hub_smoke.py"]
+files = ["Scripts/tests/fixtures/netplay-hub/NetplayHubIntegratedTests.swift"]
+args_hint = "--platform <ios|tvos> --udid <simulator> [--app-bundle <bundle-id>] [--game-title <title>]"
+needs = ["macos", "xcodegen"]
+mode = "manual"
+cli_only = true
+
+# ─────────────────────────────────────────────────────────── audits
+
+[jobs.pbxproj-sources]
+title = "Sources missing from Xcode projects"
+category = "Audits"
+description = "Files beside compiled sources that their .xcodeproj doesn't reference (also checked per PR)."
+check = ["python3", "Scripts/audits/check_pbxproj_sources.py"]
+mode = "manual"
+
+[jobs.localization]
+title = "Localization coverage"
+category = "Audits"
+run = ["Scripts/audits/audit_localization.sh"]
+
+[jobs.core-sdk]
+title = "Core SDK pins and PPSSPP headers"
+category = "Audits"
+description = "Compare SwiftPM, Xcode and Tuist revisions against the SDK checkout and verify the engine's rcheevos include tree."
+run = ["python3", "Scripts/audits/check_core_sdk.py"]
+args_hint = "<PVCoreSDK checkout> [--rcheevos <rcheevos checkout>]"
+cli_only = true
+
+[jobs.spm-validate]
+title = "Build and test standalone SPM modules"
+category = "Audits"
+run = ["Scripts/audits/spm-validate.sh"]
+args_hint = "[MODULE]"
+needs = ["swift"]
+
+[jobs.systems-plist-duplicate]
+title = "Duplicate systems.plist check"
+category = "Audits"
+run = ["python3", "Scripts/audits/diff_systems_plists.py"]
+
+[jobs.pr-reviews]
+title = "Review state of agent PRs"
+category = "Audits"
+run = ["Scripts/audits/check-pr-reviews.sh"]
+args_hint = "[PR number…]"
+needs = ["gh"]
+
+[jobs.shipping-vs-dev]
+title = "Shipping project vs Tuist core rows"
+category = "Audits"
+description = "Core packages linked by Provenance.xcodeproj must match the dev workspace's CoreProduct rows until Tuist generates the shipping project (also checked per PR)."
+check = ["python3", "Scripts/audits/check_shipping_vs_dev.py"]
+mode = "manual"
+
+[jobs.weak-exports]
+title = "Weak C++ exports shared between images"
+category = "Audits"
+description = "Pairs of frameworks/dylibs in a built .app that export the same weak C++ symbols (dyld coalesces them; see the azahar/Dolphin glslang crash). Advisory on build.yml iOS."
+run = ["python3", "Scripts/audits/check_weak_exports.py"]
+args_hint = "<Foo.app | Frameworks dir> [--advisory]"
+needs = ["macos"]
+
+[jobs.embedded-frameworks]
+title = "Frameworks every process can load"
+category = "Audits"
+description = "Fails when the app or an extension in an archive links an @rpath/@executable_path/@loader_path library the bundle doesn't ship (the PVWidgetsLayout widget crash, Sentry PROVENANCE-2A3). Runs in release.sh and build.yml after archiving."
+run = ["python3", "Scripts/audits/check_embedded_frameworks.py"]
+args_hint = "<Foo.app | Foo.xcarchive>"
+
+[jobs.binary-scan]
+title = "Inspect built frameworks and dylibs"
+category = "Audits"
+description = "Code-signing and architecture report for a built .app or framework folder."
+run = ["python3", "Scripts/audits/scan_ios_binaries.py"]
+args_hint = "<path>"
+
+[jobs.prune-dead-project-refs]
+title = "Prune dead sub-project references"
+category = "Dev workspace"
+description = "Removes projectReferences whose .xcodeproj is gone from disk and unused (Xcode's merge-duplicated MoltenVK refs). Dry run by default."
+run = ["python3", "Scripts/dev/prune_dead_project_refs.py"]
+args_hint = "[PBXPROJ] [--apply]"
+mode = "manual"
+
+[jobs.core-slices]
+title = "Build or link a cached core slice"
+category = "Dev workspace"
+description = "Azahar/Dolphin per-slice build keyed by submodule, script, toolchain, flags, Xcode and SDK; called by the BuildPVlibAzahar and Make XCFrameworks aggregates."
+run = ["python3", "Scripts/cores/build_slice.py"]
+args_hint = "<azahar|dolphin> <ios|ios-sim|tvos|tvos-sim> [--print-key] [--force] [--xcframework]"
+files = ["Scripts/cores/tests/*.py", "Scripts/cores/prepare_azahar_release.py", "Scripts/cores/archive_app.py", "Scripts/cores/azahar-release.json"]
+needs = ["macos", "submodules"]
+cli_only = true
+
+[jobs.prebuilt-cores]
+title = "Choose prebuilt or source core engines"
+category = "Dev workspace"
+description = "Lists the cores whose pinned Core-<Name> release is missing or was built from another submodule commit; they compile from source via PV_SOURCE_CORES."
+run = ["python3", "Scripts/cores/prebuilt_cores.py"]
+args_hint = "[--github-env] [--shell]"
+cli_only = true
+
+[jobs.core-engine-pins]
+title = "Bump core engine pins to new Core-* releases"
+category = "Dev workspace"
+description = "Moves each core's engineRelease version, revision and engine submodule to the newest Core-<Name> release; run by update-core-engines.yml, which opens the PR."
+run = ["python3", "Scripts/cores/bump_core_pins.py"]
+args_hint = "[--dry-run] [--github-output]"
+cli_only = true
+
+[jobs.script-tests]
+files = ["Scripts/ci/package-ipa.sh"]
+title = "Script and maint tests"
+category = "Audits"
+run = """python3 Scripts/tests/test_check_pbxproj_sources.py \
+  && python3 Scripts/tests/test_generate_cheatdb_dat.py \
+  && python3 Scripts/tests/test_generate_uti_declarations.py \
+  && python3 Scripts/tests/test_dolphin_release_core.py \
+  && python3 Scripts/tests/test_ipa_packaging.py \
+  && python3 Scripts/tests/test_topshelf_registration.py \
+  && python3 Scripts/tests/test_scrape_skin_catalog.py \
+  && python3 Scripts/tests/test_skinkit_alignment.py \
+  && python3 Scripts/tests/test_build_failure_logs.py \
+  && python3 Scripts/tests/test_verify_catalyst_distribution.py \
+  && python3 Scripts/tests/test_testflight_distribute.py \
+  && python3 Scripts/tests/test_capture_device_screenshots.py \
+  && python3 Scripts/tests/test_audit_controls.py \
+  && python3 Scripts/tests/test_check_embedded_frameworks.py \
+  && python3 -m unittest discover -s Scripts/maint -p 'test_*.py' \
+  && python3 -m unittest discover -s Scripts/cores/tests -p 'test_*.py' \
+  && bash Scripts/tests/test-get-modules-validation.sh \
+  && bash Scripts/tests/test-local-dylibs.sh \
+  && bash Scripts/tests/test-wrapper-checkout.sh \
+  && bash Scripts/tests/test-ci-init-submodules.sh"""
+
+# ─────────────────────────────────────────────────────────── release
+
+[jobs.release]
+title = "Build and upload a release"
+category = "Release"
+run = ["Scripts/release/release.sh"]
+files = ["Scripts/release/check-dolphin-core.py", "Scripts/cores/check_framework_versions.py"]
+args_hint = "[options] — see the script header"
+needs = ["macos"]
+cli_only = true
+
+[jobs.bump-build]
+title = "Bump the build number"
+category = "Release"
+run = ["Scripts/release/bump-version.sh", "--build"]
+cli_only = true
+
+[jobs.certificates]
+title = "App Store Connect certificates"
+category = "Release"
+run = ["python3", "Scripts/release/asc_certs.py"]
+args_hint = "list|revoke|create|p12 …"
+cli_only = true
+
+[jobs.release-secrets]
+title = "Set up release secrets"
+category = "Release"
+run = ["python3", "Scripts/release/setup-release-secrets.py"]
+args_hint = "[--asc|--pat]"
+cli_only = true
+
+[jobs.secrets-sync]
+title = "Sync 1Password, .env and GitHub secrets"
+category = "Release"
+run = ["Scripts/release/secrets-1p.sh"]
+args_hint = "<command> — see the script header"
+needs = ["op"]
+cli_only = true
+
+[jobs.media-assets]
+title = "App Store screenshots and press assets"
+category = "Release"
+run = ["Scripts/release/media-assets.sh"]
+args_hint = "<command> — see the script header"
+cli_only = true
+
+[jobs.gameplay-screenshots]
+title = "Capture gameplay screenshots"
+category = "Release"
+run = ["Scripts/release/capture-gameplay-screenshots.sh"]
+needs = ["macos"]
+
+cli_only = true
+
+[jobs.device-screenshots]
+title = "Capture App Store screenshots from a device"
+category = "Release"
+description = "Drives a running Provenance (device or simulator) over the debug API: library with pixelated covers, then 240p Test Suite gameplay per shader."
+run = ["python3", "Scripts/capture_device_screenshots.py"]
+args_hint = "--host <device ip> [--password …] [--upload roms…]"
+needs = ["network"]
+cli_only = true
+
+[jobs.dev-harness]
+title = "Dev harness run"
+category = "Dev workspace"
+description = "Builds a focused app for the iOS Simulator and runs a ROM through the launch-argument harness (Thin: device only)."
+run = ["Scripts/dev/run_harness.sh"]
+args_hint = "<rom> [ui|azahar] [frames] [core id]"
+files = ["Scripts/dev/make_harness_rom.py"]
+needs = ["macos", "mise"]
+cli_only = true
+
+[jobs.import-queue-claim-tests]
+title = "Importer queue ownership tests"
+category = "Audits"
+run = ["python3", "Scripts/tests/test_import_queue_claim.py"]
+needs = ["macos"]
+
+[jobs.nearby-import-completion-tests]
+title = "Nearby import completion tests"
+category = "Audits"
+run = ["python3", "Scripts/tests/test_nearby_import_completion.py"]
+needs = ["macos"]
+
+[jobs.nearby-manual-lifecycle-tests]
+title = "Nearby manual receive lifecycle tests"
+category = "Audits"
+run = ["python3", "Scripts/tests/test_nearby_manual_lifecycle.py"]
+needs = ["macos"]
+
+[jobs.nearby-duplicate-admission-tests]
+title = "Nearby content-aware duplicate admission tests"
+category = "Audits"
+run = ["python3", "Scripts/tests/test_nearby_duplicate_admission.py"]
+needs = ["macos"]
+
+[jobs.ppsspp-engine]
+title = "Build the native PPSSPP engine XCFramework"
+category = "Dev workspace"
+run = ["Scripts/cores/build_ppsspp_engine.sh"]
+files = ["Scripts/cores/tests/test_ppsspp_engine.py"]
+needs = ["macos"]
+cli_only = true
+
+[jobs.ppsspp-ffmpeg]
+title = "Build PPSSPP legacy FFmpeg simulator slices"
+category = "Dev workspace"
+run = ["Scripts/cores/build_ppsspp_ffmpeg.sh"]
+files = ["Scripts/cores/tests/test_ppsspp_ffmpeg.py"]
+needs = ["macos"]
+cli_only = true
+
+[jobs.emuthree-vendors]
+title = "Build emuThree vendor platform slices"
+category = "Dev workspace"
+run = ["python3", "Scripts/cores/build_emuthree_vendors.py"]
+files = ["Scripts/cores/emuthree-vendors/**", "Scripts/cores/tests/test_emuthree_vendors.py"]
+needs = ["macos", "cmake", "ninja", "network"]
+cli_only = true

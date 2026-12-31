@@ -1,1 +1,0 @@
-export { feishuPlugin } from './feishuPlugin';

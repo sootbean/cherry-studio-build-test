@@ -1,1 +1,0 @@
-export { wecomPlugin } from './wecomPlugin';

@@ -1,1 +1,0 @@
-export { amapPlugin } from './amapPlugin';

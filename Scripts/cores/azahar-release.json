@@ -1,0 +1,16 @@
+{
+  "release": "https://github.com/Provenance-Emu/azahar/releases/download/provenance-2127.1.1-89147bda9-device-slices",
+  "engine_commit": "89147bda9730ec6822ea4200c7193bcde0adfe06",
+  "slices": {
+    "ios": {
+      "cache_key": "da8462fbba0dd4f1b27c00a0b22f657de49051b2fe3d2350d8dc294c6ebb4d96",
+      "asset_sha256": "ba1a102e009dab8d81ac243e1f533a92e0e1b4ed625bebdc0ce7650d635eaaf5",
+      "library_sha256": "82b947dd0b3ea52f6255003e709ff53e3fba4aacdafd7decb95816c2e4df5e69"
+    },
+    "tvos": {
+      "cache_key": "d52f11040d04c85c93efcdc6c96f406de365b182ccd11017c07b7c9efd7c495b",
+      "asset_sha256": "af3c8063cef1539c6740619ce3f61fe05eca99ae16523326bd8d95fef3808860",
+      "library_sha256": "a9f501504e29272a776b6ae3c85e0e2a1bad4182b88b943dcce134610f63e204"
+    }
+  }
+}
