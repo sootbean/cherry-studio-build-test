@@ -1,213 +1,687 @@
-<h1 align="center">
-  <a href="https://cherryai.com/mobile">
-    <img src="assets/icon.png" width="150" height="150" alt="Cherry Studio logo" /><br />
-  </a>
-</h1>
-
-<p align="center">English | <a href="https://cherryai.com/mobile">Official Site</a> | <a href="https://cherryai.com/docs/en/mobile/">Documentation</a> | <a href="./docs/guides/development.md">Development</a> | <a href="https://github.com/CherryHQ/cherry-studio-app/issues">Feedback</a> | <a href="https://github.com/CherryHQ/cherry-studio">Desktop</a><br /></p>
-
 <div align="center">
 
-[![][deepwiki-shield]][deepwiki-link]
-[![][twitter-shield]][twitter-link]
-[![][discord-shield]][discord-link]
-[![][telegram-shield]][telegram-link]
+<img src="https://provenance-emu.com/images/icons/icon.512x512.png" width="108" height="108" alt="Provenance">
 
-</div>
-<div align="center">
+# [Provenance](https://provenance-emu.com)
 
-[![][github-release-shield]][github-release-link]
-[![][appstore-shield]][appstore-us-link]
-[![][googleplay-shield]][googleplay-link]
-[![][github-contributors-shield]][github-contributors-link]
-[![][license-shield]][license-link]
-[![][commercial-shield]][commercial-link]
-[![][sponsor-shield]][sponsor-link]
+**The best free, open-source iOS game emulator for iPhone, iPad, and Apple TV.**<br>
+Play retro games from 50+ classic consoles — no jailbreak required.
 
-</div>
-
-<div align="center">
- <a href="https://hellogithub.com/repository/1605492e1e2a4df3be07abfa4578dd37" target="_blank" style="text-decoration: none"><img src="https://api.hellogithub.com/v1/widgets/recommend.svg?rid=1605492e1e2a4df3be07abfa4578dd37" alt="Featured｜HelloGitHub" width="220" height="55" /></a>
- <a href="https://trendshift.io/repositories/14318" target="_blank" style="text-decoration: none"><img src="https://trendshift.io/api/badge/repositories/14318" alt="CherryHQ%2Fcherry-studio | Trendshift" width="220" height="55" /></a>
- <a href="https://www.producthunt.com/posts/cherry-studio?embed=true&utm_source=badge-featured&utm_medium=badge&utm_souce=badge-cherry&#0045;studio" target="_blank"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=496640&theme=light" alt="Cherry&#0032;Studio - AI&#0032;Chatbots&#0044;&#0032;AI&#0032;Desktop&#0032;Client | Product Hunt" width="220" height="55" /></a>
-</div>
-
-# 🍒 Cherry Studio App
-
-Cherry Studio App is the official AI workstation for iOS, iPadOS, and Android. Chat with 300+ models, work with agents and skills, sketch on the infinite drawing canvas, preview Office deliverables, and pair with Cherry Studio Desktop in one place.
-
-**[Download App](https://cherryai.com/mobile)** · **[App Store](https://apps.apple.com/us/app/cherry-studio-ai-workstation/id6809783714)** · **[Google Play](https://play.google.com/store/apps/details?id=com.cherryai.cherrystudio_app)** · **[Getting Started](https://cherryai.com/docs/en/mobile/quick-start/)**
-
-💻 **Cherry Studio Desktop is available for Windows, macOS, and Linux!** [Download](https://cherryai.com/download) · [GitHub repository](https://github.com/CherryHQ/cherry-studio).
-
-👏 Join [Telegram Group](https://t.me/CherryStudioAI)｜[Discord](https://discord.gg/wez8HtpxqQ) | [QQ Group(575014769)](https://qm.qq.com/q/lo0D4qVZKi)
-
-❤️ Like Cherry Studio App? Give it a star 🌟 or [Sponsor](https://github.com/CherryHQ/cherry-studio/blob/main/docs/dev/sponsor.md) to support the development!
-
-# 🌠 Screenshots
-
-<p align="center">
-  <a href=".github/images/readme/chat.webp"><img src=".github/images/readme/chat.webp" width="260" alt="Cherry Studio deep reasoning chat with tables and syntax-highlighted YAML" /></a>
-  <a href=".github/images/readme/models.webp"><img src=".github/images/readme/models.webp" width="260" alt="Cherry Studio model service list supporting 300+ AI models" /></a>
-  <a href=".github/images/readme/canvas.webp"><img src=".github/images/readme/canvas.webp" width="260" alt="Cherry Studio infinite AI drawing canvas and boards" /></a>
-</p>
-
-<p align="center">
-  <a href=".github/images/readme/office-preview.webp"><img src=".github/images/readme/office-preview.webp" width="260" alt="Cherry Studio native high-DPI Word document preview" /></a>
-  <a href=".github/images/readme/plugins.webp"><img src=".github/images/readme/plugins.webp" width="260" alt="Cherry Studio app connections, MCP tools, and skills" /></a>
-  <a href=".github/images/readme/desktop-sync.webp"><img src=".github/images/readme/desktop-sync.webp" width="260" alt="Cherry Studio desktop pairing and remote agent control" /></a>
-</p>
-
-<p align="center"><sub>Deep reasoning chat · 300+ models · Infinite AI canvas · Native Office preview · MCP &amp; Skills · Desktop sync</sub></p>
-
-# 📲 Official Downloads
-
-| Platform | Store Listing / Channel | Identifier & Official Publisher |
-| --- | --- | --- |
-| **iOS / iPadOS (Global)** | [App Store — Cherry Studio - AI Workstation](https://apps.apple.com/us/app/cherry-studio-ai-workstation/id6809783714) | App ID `6809783714` · `com.cherryai.cherrystudio-app` · Shanghai Qianhui Technology Co., Ltd. (`上海千彗科技有限公司`) |
-| **iOS / iPadOS (China Mainland)** | [App Store — Cherry Studio - 全能 AI 工作站](https://apps.apple.com/cn/app/cherry-studio-%E5%85%A8%E8%83%BD-ai-%E5%B7%A5%E4%BD%9C%E7%AB%99/id6809783714) | App ID `6809783714` · `com.cherryai.cherrystudio-app` · 上海千彗科技有限公司 |
-| **iOS / iPadOS (Beta)** | [TestFlight](https://testflight.apple.com/join/2ryzjB66) | Official pre-release builds |
-| **Android (Play Store)** | [Google Play — Cherry Studio](https://play.google.com/store/apps/details?id=com.cherryai.cherrystudio_app) | Package `com.cherryai.cherrystudio_app` |
-| **Android (APK)** | [GitHub Releases](https://github.com/CherryHQ/cherry-studio-app/releases) · [cherryai.com/mobile](https://cherryai.com/mobile) · [cherryai.com.cn/mobile](https://cherryai.com.cn/mobile) | Direct signed APK packages |
-
-Official app builds are distributed only through the channels above and linked from [cherryai.com](https://cherryai.com/mobile) and [cherryai.com.cn](https://cherryai.com.cn/mobile).
-
-# 🌟 Key Features
-
-## Models & Conversations
-
-- ☁️ Connect 300+ models across OpenAI, Anthropic, Gemini, DeepSeek, Qwen, OpenRouter, Cherry Cloud, and custom compatible providers.
-- 🌿 Compare answers across multiple models, branch conversations, and switch responses without losing history.
-- 📝 Render rich Markdown, tables, syntax-highlighted code, LaTeX formulas, and Mermaid diagrams.
-- 🎙️ Dictate input, preview voices, adjust read-aloud speed, and translate replies or skill documents.
-
-## Agents, Skills & Tools
-
-- 🤖 Build custom agents with tailored instructions, default models, tool approvals, and separate project sessions.
-- 🔌 Extend agents with Skills, MCP (Model Context Protocol) servers, and app connections such as GitHub, Feishu, DingTalk, Notion, WeCom, and Amap.
-- 🔍 Search the web, read pages, connect to remote SSH servers, and use device tools (Calendar, Location, and iOS Reminders / read-only Apple Health with per-call confirmation).
-
-## Canvas, Office & Files
-
-- 🎨 Create and iterate on visuals in the infinite Drawings Canvas with multi-board management, templates, crop editing, and image models.
-- 📄 Generate and natively preview Word (`.docx`), Excel (`.xlsx`), and PowerPoint (`.pptx`) deliverables directly in chat.
-- 📎 Organize attachments and generated files in the file library, and share or export conversations as Markdown, HTML, or images.
-
-## Desktop Sync & App Experience
-
-- 🔗 Pair with Cherry Studio Desktop over LAN/VPN or Cherry Relay to import supported providers/models and remotely monitor or control desktop agent sessions.
-- 📱 Designed for iPhone, iPad, iPhone Duo, and Android with native navigation, Liquid Glass styling on iOS, light/dark themes, and system share sheet support.
-- 💾 Keep chat history on your device, with manual WebDAV and S3 backup and restore options.
-
-Model and tool availability depends on your provider, operating system, and configuration. Some features require API credentials, subscriptions, or system permissions. See the [user documentation](https://cherryai.com/docs/en/mobile/) for setup.
-
-# 🛠️ Development
-
-Built with Expo and React Native. Use **Node.js 24** and **pnpm 12.2.1**.
-
-```bash
-pnpm install
-
-# Build and install the development client for one platform:
-pnpm ios
-# or: pnpm android
-
-# Start Metro for an already installed development client:
-pnpm dev
-```
-
-The app includes custom native modules and requires a development client. See the [Development Guide](docs/guides/development.md) for setup and daily development, [Local EAS Builds](docs/guides/local-builds.md) for installation packages and app variants, and [Project Documentation](docs/README.md) for architecture and conventions.
-
-# 📝 Roadmap
-
-Follow upcoming work on our [project board](https://github.com/orgs/CherryHQ/projects/7) and [GitHub Issues](https://github.com/CherryHQ/cherry-studio-app/issues). See [Releases](https://github.com/CherryHQ/cherry-studio-app/releases) for features and fixes already shipped.
-
-Share ideas and discuss priorities in [GitHub Discussions](https://github.com/CherryHQ/cherry-studio/discussions).
-
-# 🤝 Contributing
-
-Contributions of code, bug reports, documentation, translations, product ideas, and community support are welcome.
-
-## Getting Started
-
-1. Read the [Development Guide](docs/guides/development.md), [Git Workflow](docs/guides/git-workflow.md), and [Testing Guide](docs/guides/testing-and-ci.md).
-2. Fork the repository and create a focused branch from `main`.
-3. Validate your changes and open a pull request targeting `main`, or [report a bug or suggest a feature](https://github.com/CherryHQ/cherry-studio-app/issues/new/choose).
-
-# 🏢 Enterprise Edition
-
-Cherry Studio Enterprise Edition brings centralized model management, shared knowledge bases, employee access controls, organization spaces, and private deployment options to teams and organizations. The counterpart to Enterprise is the Community Edition (the standard open-source app in this repository, governed by AGPL-3.0); “Personal edition” is not a formal edition name.
-
-| Dimension | Community Edition | Enterprise Edition |
-| --- | --- | --- |
-| Deployment | Self-installed iOS, iPadOS, and Android app | Organization spaces and private deployment options for teams; see Enterprise site and agreement |
-| Administration | Self-managed models, agents, skills, and tools | Centralized model management, shared knowledge, employee access controls |
-| Data | On-device history and files, WebDAV/S3 backup; configured providers receive task request content | Organization-managed resources and permissions; boundaries vary by agreement |
-| Support / Cost | Docs, GitHub Issues, community; AGPL-3.0 (commercial exemption via bd@cherry-ai.com) | Commercial agreement; purchasing, pricing, or demo via bd@cherry-ai.com |
-| Updates / Compatibility | Public store and GitHub releases; availability depends on provider, OS, and configuration | Follows Enterprise deployment and update policy; varies by agreement |
-
-An unlisted capability is not automatically unavailable. For the canonical detailed comparison across deployment, administration/identity, data boundaries, support, licensing/cost, updates, and compatibility, see [Community vs Enterprise](https://cherryai.com/docs/en/contact-us/editions-comparison/) ([中文版](https://cherryai.com/docs/zh-cn/contact-us/editions-comparison/)).
-
-Visit the [Enterprise website](https://enterprise.cherryai.com) for current capabilities and deployment information. For purchasing, pricing, or a demo, contact [bd@cherry-ai.com](mailto:bd@cherry-ai.com). For user support, contact [support@cherry-ai.com](mailto:support@cherry-ai.com).
-
-# 🔗 Related Projects
-
-- [Cherry Studio Desktop](https://github.com/CherryHQ/cherry-studio): The desktop AI workstation for Windows, macOS, and Linux.
-
-- [Cherry Studio Website](https://github.com/CherryHQ/cherry-studio-website): The official website and user documentation.
-
-# 🚀 Contributors
-
-<a href="https://github.com/CherryHQ/cherry-studio-app/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=CherryHQ/cherry-studio-app" alt="Cherry Studio App Contributors" />
+<a href="https://apps.apple.com/us/app/provenance-app/id1596862805">
+  <img src="https://provenance-emu.com/images/badges/app-store-badge.svg" height="44" alt="Download on the App Store">
 </a>
-<br /><br />
+&nbsp;
+<a href="altstore://source?url=https://provenance-emu.com/apps.json">
+  <img src="https://provenance-emu.com/images/badges/altstore-badge.svg" height="44" alt="Add to AltStore">
+</a>
+&nbsp;
+<a href="sidestore://source?url=https://provenance-emu.com/apps.json">
+  <img src="https://provenance-emu.com/images/badges/sidestore-badge.svg" height="44" alt="Add to SideStore">
+</a>
+&nbsp;
+<a href="https://github.com/Provenance-Emu/Provenance/releases/latest">
+  <img src="https://provenance-emu.com/images/badges/github-badge.svg" height="44" alt="Download IPA">
+</a>
 
-# ⭐️ Star History
+<br>
 
-<a href="https://star-history.dera.page/#CherryHQ/cherry-studio-app&Date">
+[![Stars](https://img.shields.io/github/stars/provenance-emu/provenance?style=flat-square&logo=github&color=FA3399&label=Stars)](https://github.com/provenance-emu/Provenance/stargazers)
+[![Forks](https://img.shields.io/github/forks/provenance-emu/provenance?style=flat-square&logo=github&color=FA3399&label=Forks)](https://github.com/provenance-emu/Provenance/network)
+[![Contributors](https://img.shields.io/github/contributors/provenance-emu/provenance?style=flat-square&logo=github&color=FA3399&label=Contributors)](https://github.com/Provenance-Emu/Provenance/graphs/contributors)
+[![IPA Downloads](https://img.shields.io/github/downloads/provenance-emu/provenance/total?style=flat-square&logo=github&color=FA3399&label=IPA+Downloads)](https://github.com/Provenance-Emu/Provenance/releases)
+[![Discord](https://img.shields.io/discord/421819941835243520?style=flat-square&logo=discord&logoColor=white&color=5865F2&label=Discord)](https://discord.gg/4TK7PU5)
+[![Follow](https://img.shields.io/twitter/follow/provenanceapp?style=flat-square&logo=x&logoColor=white&color=000&label=Follow)](https://x.com/provenanceapp)
+
+[![Latest Release](https://img.shields.io/github/v/release/provenance-emu/provenance?style=flat-square&label=Latest&color=2ea44f)](https://github.com/Provenance-Emu/Provenance/releases/latest)
+[![Release Date](https://img.shields.io/github/release-date/provenance-emu/provenance?style=flat-square&color=2ea44f&label=Released)](https://github.com/Provenance-Emu/Provenance/releases/latest)
+[![Commits Since Release](https://img.shields.io/github/commits-since/provenance-emu/provenance/latest?style=flat-square&label=Commits+Since)](https://github.com/Provenance-Emu/Provenance/commits)
+[![Build](https://img.shields.io/github/actions/workflow/status/provenance-emu/provenance/build.yml?style=flat-square&logo=github-actions&logoColor=white&label=Build)](https://github.com/Provenance-Emu/Provenance/actions/workflows/build.yml)
+[![Last Commit](https://img.shields.io/github/last-commit/provenance-emu/provenance?style=flat-square&label=Last+Commit)](https://github.com/Provenance-Emu/Provenance/commits)
+[![Commit Activity](https://img.shields.io/github/commit-activity/m/provenance-emu/provenance?style=flat-square&label=Commits%2FMonth)](https://github.com/Provenance-Emu/Provenance/commits)
+
+[![iOS 16+](https://img.shields.io/badge/iOS-16%2B-007AFF?style=flat-square&logo=apple&logoColor=white)](https://developer.apple.com/ios/)
+[![tvOS 16+](https://img.shields.io/badge/tvOS-16%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://developer.apple.com/tvos/)
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-636366?style=flat-square&logo=apple&logoColor=white)](https://developer.apple.com/macos/)
+[![Swift 5.9](https://img.shields.io/badge/Swift-5.9-FA7343?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
+[![Xcode 16.2](https://img.shields.io/badge/Xcode-16.2-147EFB?style=flat-square&logo=xcode&logoColor=white)](https://developer.apple.com/xcode/)
+[![Open Issues](https://img.shields.io/github/issues/provenance-emu/provenance?style=flat-square&label=Issues)](https://github.com/provenance-emu/Provenance/issues)
+[![Open PRs](https://img.shields.io/github/issues-pr-raw/provenance-emu/provenance?style=flat-square&label=PRs)](https://github.com/provenance-emu/Provenance/pulls)
+[![Roadmap](https://img.shields.io/badge/Roadmap-GitHub%20Projects-blue?style=flat-square&logo=github)](https://github.com/orgs/Provenance-Emu/projects/1)
+
+</div>
+
+---
+
+<p align="center">
+  <img src="https://provenance-emu.com/images/mockups/iphone-snes.png"  width="18%" alt="SNES on iPhone">
+  <img src="https://provenance-emu.com/images/mockups/iphone-n64.png"   width="18%" alt="N64 on iPhone">
+  <img src="https://provenance-emu.com/images/mockups/iphone-psx.png"   width="18%" alt="PlayStation on iPhone">
+  <img src="https://provenance-emu.com/images/mockups/iphone-nes-crt.png" width="18%" alt="NES CRT filter on iPhone">
+  <img src="https://provenance-emu.com/images/mockups/iphone-psp.png"   width="18%" alt="PSP on iPhone">
+</p>
+
+---
+
+## 🆕 What's New — v3.3.0
+
+> **☁️ iCloud Sync** — ROMs, saves, BIOS, and artwork sync across all devices via CloudKit<br>
+> **📺 Redesigned tvOS UI** — RetroWave side menu, save state browser, cheats UI, TopShelf v2<br>
+> **🎬 Unified Video Filters** — Metal shaders across native and RetroArch cores<br>
+> **🎮 Core & Controller Fixes** — Mupen64Plus, Dolphin, DuckStation, PicoDrive, FCEUmm, Mednafen<br>
+> **🐛 Stability** — Fixed app hangs, crashes, artwork refresh, and game importer
+
+[→ Full release notes](https://github.com/Provenance-Emu/Provenance/releases/tag/3.3.0)  ·  [→ Changelog](CHANGELOG.md)
+
+---
+
+## ✨ Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🎮 50+ Classic Systems**
+NES, SNES, N64, GameCube, Game Boy, GBA, DS, 3DS, PlayStation, PSP, Saturn, Dreamcast, Atari, Neo Geo, and [many more](#-systems-supported)
+
+**☁️ iCloud Sync** *(Provenance Plus)*
+Sync ROMs, save states, BIOS files, and artwork across iPhone, iPad, Mac, and Apple TV
+
+**🎨 Custom Controller Skins**
+Hundreds of free community skins — [provenance-emu.com/skins](https://provenance-emu.com/skins/)
+
+**🏆 RetroAchievements**
+Earn achievements in hundreds of classic games via [retroachievements.org](https://retroachievements.org)
+
+**📺 Native Apple TV App**
+Full tvOS UI with RetroWave side menu, TopShelf v2, save state browser — iCloud sync free on Apple TV
+
+**🎬 Metal Video Filters**
+Simple CRT · Complex CRT · Mega Tron · ulTron · LCD · Game Boy · VHS + RetroArch shader support
+
+</td>
+<td width="50%" valign="top">
+
+**🔒 Cheat Codes**
+Game Genie, Action Replay, GameShark on 12+ native cores and all RetroArch cores
+
+**💾 Save States**
+Save and restore progress anywhere with visual thumbnail previews; screenshot browser in pause menu
+
+**⏩ Fast Forward**
+Speed through slow sections with a pause menu toggle or controller shortcut
+
+**🖼️ Museum-Quality Library**
+Automatic box art, descriptions, and genre data via [OpenVGDB](https://github.com/OpenVGDB/OpenVGDB)
+
+**📥 Flexible Importing**
+WebDAV, AirDrop, Files app, Safari downloads, and more
+
+**🔓 100% Free & Open Source**
+No ads, no tracking, no required account — free forever when sideloaded or built from source
+
+</td>
+</tr>
+</table>
+
+---
+
+> 💜 **Provenance is and always will be free.** If it's brought you joy, [support development](https://provenance-emu.com/plus/) — Provenance Plus ($4.99/mo) adds iCloud sync across all devices, TestFlight beta access, and priority support, and the same purchase also unlocks Plus in iFly and iCube when they launch. [GitHub Sponsors](https://github.com/sponsors/JoeMatt) · [Patreon](https://patreon.com/provenance) · [Buy Me a Coffee](https://buymeacoffee.com/joemattiello)
+
+---
+
+## 🎮 Systems Supported
+
+<details>
+<summary><strong>Nintendo — 11 systems</strong></summary>
+<br>
+
+| System | Core(s) |
+|---|---|
+| NES / Famicom | FCEUX · Nestopia · Mednafen |
+| Famicom Disk System | FCEUX |
+| SNES / Super Famicom | SNES9x · bsnes |
+| Nintendo 64 | Mupen64Plus-NX · ParaLLEl |
+| GameCube / Wii | Dolphin |
+| Game Boy / Game Boy Color | Gambatte · Mednafen |
+| Game Boy Advance | VBA-M · mGBA |
+| Nintendo DS | DeSmuME · melonDS |
+| Nintendo 3DS | emuThreeDS (Citra/Azahar) |
+| Virtual Boy | Mednafen |
+| Pokémon mini | PokeMini |
+
+</details>
+
+<details>
+<summary><strong>Sega — 7 systems</strong></summary>
+<br>
+
+| System | Core(s) |
+|---|---|
+| SG-1000 / Master System | Genesis Plus GX |
+| Genesis / Mega Drive | Genesis Plus GX · PicoDrive |
+| Sega CD / Mega CD | Genesis Plus GX |
+| Sega 32X | PicoDrive |
+| Game Gear | Genesis Plus GX |
+| Saturn | Mednafen |
+| Dreamcast | Flycast |
+
+</details>
+
+<details>
+<summary><strong>Sony — 3 systems</strong></summary>
+<br>
+
+| System | Core(s) |
+|---|---|
+| PlayStation (PS1 / PSX) | DuckStation · PCSX-ReARMed · Mednafen |
+| PlayStation 2 ⚠️ | Play! *(ships in the App Store build, but only playable with JIT — jailbroken devices or older OS versions that allow JIT for App Store installs; sideloaded/AltStore builds get JIT another way)* |
+| PlayStation Portable (PSP) | PPSSPP |
+
+</details>
+
+<details>
+<summary><strong>Atari — 7 systems</strong></summary>
+<br>
+
+| System | Core(s) |
+|---|---|
+| Atari 2600 | Stella |
+| Atari 5200 | Atari800 |
+| Atari 7800 | ProSystem |
+| Atari 8-bit (400 / 800 / XL / XE) | Atari800 |
+| Atari Lynx | Mednafen |
+| Atari Jaguar | Virtual Jaguar |
+| Atari ST | Hatari |
+
+</details>
+
+<details>
+<summary><strong>NEC · SNK · Bandai · and more — 17 systems</strong></summary>
+<br>
+
+| System | Core(s) |
+|---|---|
+| PC Engine / TurboGrafx-16 | Mednafen |
+| TurboGrafx-CD / Super CD-ROM² | Mednafen |
+| PC Engine SuperGrafx | Mednafen |
+| PC-FX | Mednafen |
+| Neo Geo Pocket / Color | Mednafen |
+| WonderSwan / Color | Mednafen |
+| 3DO Interactive Multiplayer | Opera |
+| ColecoVision | Gearcoleco |
+| Vectrex | VecX |
+| Intellivision | FreeIntv |
+| Magnavox Odyssey² | O2EM |
+| ZX Spectrum | Fuse |
+| MSX / MSX2 | blueMSX · fMSX |
+| Apple II ⚠️ | MAME *(experimental — hidden from the App Store build; available via sideloading/AltStore only)* |
+| IBM PC-DOS | DOSBox |
+| Watara Supervision | Potator |
+| Mega Duck | SameDuck |
+
+</details>
+
+> 📖 BIOS requirements, ROM formats, and full compatibility notes: [wiki.provenance-emu.com](https://wiki.provenance-emu.com)
+
+---
+
+## 🚀 Getting Started
+
+**1. Install**
+
+The easiest way is the **[App Store](https://apps.apple.com/us/app/provenance-app/id1596862805)**.
+For sideloading, the [install page](https://provenance-emu.com/install/) has one-tap AltStore and SideStore buttons and QR codes to scan from a computer. For building from source, see the [Installation Guide](https://wiki.provenance-emu.com/installation-and-usage/installing-provenance).
+
+**2. Add your games**
+
+Development builds are adding support for two self-hosted libraries. Find [Emulation Server (ECS)](https://github.com/Provenance-Emu/emulator-content-server) in Nearby Libraries, or open [RomM](https://romm.app/) in Settings. Browse the catalog and download supported games to your local library. See the [server import preview](https://wiki.provenance-emu.com/using-provenance/importing-roms#import-from-a-self-hosted-library-development-preview) for setup.
+
+See [Importing ROMs](https://wiki.provenance-emu.com/installation-and-usage/roms/importing-roms) — WebDAV, AirDrop, Files, or browser downloads all work.
+
+**3. (Optional) Add BIOS files**
+
+Some systems require BIOS files. See [BIOS Requirements](https://wiki.provenance-emu.com/installation-and-usage/bios-requirements).
+
+> 🆘 Stuck? Check the [FAQ](https://wiki.provenance-emu.com/faqs) or ask on [Discord](https://discord.gg/4TK7PU5).
+
+---
+
+### Why "Provenance"?
+
+_Provenance_ is our origin story — the word shares its meaning with _Genesis_, where the project began: a Sega Genesis emulator on iOS in 2013.
+
+<sup>prov·e·nance &nbsp;_/ˈprävənəns/_ &nbsp; n. &nbsp; ¹ place of origin &nbsp; ² the beginning of something's existence</sup>
+
+---
+
+## ⌨️ Keyboard Controls
+
+<details>
+<summary>Show full keyboard mapping</summary>
+<br>
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| `W A S D` | D-Pad / Left Stick | `Arrow Keys` | D-Pad / Right Stick |
+| `Space` / `Return` | A Button | `F` / `Escape` | B Button |
+| `Q` | X Button | `E` | Y Button |
+| `Tab` / `Caps Lock` | L1 | `Left Shift` | L2 |
+| `R` | R1 | `V` | R2 |
+| `/` | Select | `Right Shift` | Start |
+| `~` | Menu | `1` / `U` | Options |
+| `X` | L3 | `C` | R3 |
+
+</details>
+
+---
+
+## 📊 Repository Activity
+
+![Repobeats](https://repobeats.axiom.co/api/embed/19c0dec78befc395b346c14006c62ff964912fa9.svg "Repobeats analytics image")
+
+---
+
+## ⭐ Star History
+
+<a href="https://star-history.com/#Provenance-Emu/Provenance&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=CherryHQ/cherry-studio-app&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=CherryHQ/cherry-studio-app&type=Date" />
-    <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=CherryHQ/cherry-studio-app&type=Date" />
+    <source media="(prefers-color-scheme: dark)"  srcset="https://api.star-history.com/svg?repos=Provenance-Emu/Provenance&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Provenance-Emu/Provenance&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Provenance-Emu/Provenance&type=Date" width="80%">
   </picture>
 </a>
 
-# 📜 License
+---
 
-The Cherry Studio Community Edition is governed by the standard GNU Affero General Public License v3.0 (AGPL-3.0), available in [LICENSE](LICENSE) and at https://www.gnu.org/licenses/agpl-3.0.html.
+## 🤝 Contributing
 
-Use of the Cherry Studio Community Edition for commercial purposes is permitted, subject to full compliance with the terms and conditions of the AGPL-3.0 license.
+We welcome bug fixes, features, documentation, and testing.
 
-Should you require a commercial license that provides an exemption from the AGPL-3.0 requirements, please contact us at bd@cherry-ai.com.
+1. Check [open issues](https://github.com/Provenance-Emu/Provenance/issues) for something to work on
+2. Read [Issues Usage](https://github.com/Provenance-Emu/Provenance/wiki/Issues-Usage) before opening new ones
+3. Fork → branch → PR against `develop`
 
-<!-- Links & Images -->
+💬 For discussion and community help: [Discord](https://discord.gg/4TK7PU5) · [@provenanceapp](https://x.com/provenanceapp) · [r/Provenance](https://www.reddit.com/r/Provenance/)
 
-[deepwiki-shield]: https://img.shields.io/badge/Deepwiki-CherryHQ-0088CC?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNy45MyAzMiI+PHBhdGggZD0iTTE5LjMzIDE0LjEyYy42Ny0uMzkgMS41LS4zOSAyLjE4IDBsMS43NCAxYy4wNi4wMy4xMS4wNi4xOC4wN2guMDRjLjA2LjAzLjEyLjAzLjE4LjAzaC4wMmMuMDYgMCAuMTEgMCAuMTctLjAyaC4wM2MuMDYtLjAyLjEyLS4wNS4xNy0uMDhoLjAybDMuNDgtMi4wMWMuMjUtLjE0LjQtLjQxLjQtLjdWOC40YS44MS44MSAwIDAgMC0uNC0uN2wtMy40OC0yLjAxYS44My44MyAwIDAgMC0uODEgMEwxOS43NyA3LjdoLS4wMWwtLjE1LjEyLS4wMi4wMnMtLjA3LjA5LS4xLjE0VjhhLjQuNCAwIDAgMC0uMDguMTd2LjA0Yy0uMDMuMDYtLjAzLjEyLS4wMy4xOXYyLjAxYzAgLjc4LS40MSAxLjQ5LTEuMDkgMS44OC0uNjcuMzktMS41LjM5LTIuMTggMGwtMS43NC0xYS42LjYgMCAwIDAtLjIxLS4wOGMtLjA2LS4wMS0uMTItLjAyLS4xOC0uMDJoLS4wM2MtLjA2IDAtLjExLjAxLS4xNy4wMmgtLjAzYy0uMDYuMDItLjEyLjA0LS4xNy4wN2gtLjAybC0zLjQ3IDIuMDFjLS4yNS4xNC0uNC40MS0uNC43VjE4YzAgLjI5LjE1LjU1LjQuN2wzLjQ4IDIuMDFoLjAyYy4wNi4wNC4xMS4wNi4xNy4wOGguMDNjLjA1LjAyLjExLjAzLjE3LjAzaC4wMmMuMDYgMCAuMTIgMCAuMTgtLjAyaC4wNGMuMDYtLjAzLjEyLS4wNS4xOC0uMDhsMS43NC0xYy42Ny0uMzkgMS41LS4zOSAyLjE3IDBzMS4wOSAxLjExIDEuMDkgMS44OHYyLjAxYzAgLjA3IDAgLjEzLjAyLjE5di4wNGMuMDMuMDYuMDUuMTIuMDguMTd2LjAycy4wOC4wOS4xMi4xM2wuMDIuMDJzLjA5LjA4LjE1LjExYzAgMCAuMDEgMCAuMDEuMDFsMy40OCAyLjAxYy4yNS4xNC41Ni4xNC44MSAwbDMuNDgtMi4wMWMuMjUtLjE0LjQtLjQxLjQtLjd2LTQuMDFhLjgxLjgxIDAgMCAwLS40LS43bC0zLjQ4LTIuMDFoLS4wMmMtLjA1LS4wNC0uMTEtLjA2LS4xNy0uMDhoLS4wM2EuNS41IDAgMCAwLS4xNy0uMDNoLS4wM2MtLjA2IDAtLjEyIDAtLjE4LjAyLS4wNy4wMi0uMTUuMDUtLjIxLjA4bC0xLjc0IDFjLS42Ny4zOS0xLjUuMzktMi4xNyAwYTIuMTkgMi4xOSAwIDAgMS0xLjA5LTEuODhjMC0uNzguNDItMS40OSAxLjA5LTEuODhaIiBzdHlsZT0iZmlsbDojNWRiZjlkIi8+PHBhdGggZD0ibS40IDEzLjExIDMuNDcgMi4wMWMuMjUuMTQuNTYuMTQuOCAwbDMuNDctMi4wMWguMDFsLjE1LS4xMi4wMi0uMDJzLjA3LS4wOS4xLS4xNGwuMDItLjAyYy4wMy0uMDUuMDUtLjExLjA3LS4xN3YtLjA0Yy4wMy0uMDYuMDMtLjEyLjAzLS4xOVYxMC40YzAtLjc4LjQyLTEuNDkgMS4wOS0xLjg4czEuNS0uMzkgMi4xOCAwbDEuNzQgMWMuMDcuMDQuMTQuMDcuMjEuMDguMDYuMDEuMTIuMDIuMTguMDJoLjAzYy4wNiAwIC4xMS0uMDEuMTctLjAyaC4wM2MuMDYtLjAyLjEyLS4wNC4xNy0uMDdoLjAybDMuNDctMi4wMmMuMjUtLjE0LjQtLjQxLjQtLjd2LTRhLjgxLjgxIDAgMCAwLS40LS43bC0zLjQ2LTJhLjgzLjgzIDAgMCAwLS44MSAwbC0zLjQ4IDIuMDFoLS4wMWwtLjE1LjEyLS4wMi4wMi0uMS4xMy0uMDIuMDJjLS4wMy4wNS0uMDUuMTEtLjA3LjE3di4wNGMtLjAzLjA2LS4wMy4xMi0uMDMuMTl2Mi4wMWMwIC43OC0uNDIgMS40OS0xLjA5IDEuODhzLTEuNS4zOS0yLjE4IDBsLTEuNzQtMWEuNi42IDAgMCAwLS4yMS0uMDhjLS4wNi0uMDEtLjEyLS4wMi0uMTgtLjAyaC0uMDNjLS4wNiAwLS4xMS4wMS0uMTcuMDJoLS4wM2MtLjA2LjAyLS4xMi4wNS0uMTcuMDhoLS4wMkwuNCA3LjcxYy0uMjUuMTQtLjQuNDEtLjQuNjl2NC4wMWMwIC4yOS4xNS41Ni40LjciIHN0eWxlPSJmaWxsOiM0NDY4YzQiLz48cGF0aCBkPSJtMTcuODQgMjQuNDgtMy40OC0yLjAxaC0uMDJjLS4wNS0uMDQtLjExLS4wNi0uMTctLjA4aC0uMDNhLjUuNSAwIDAgMC0uMTctLjAzaC0uMDNjLS4wNiAwLS4xMiAwLS4xOC4wMmgtLjA0Yy0uMDYuMDMtLjEyLjA1LS4xOC4wOGwtMS43NCAxYy0uNjcuMzktMS41LjM5LTIuMTggMGEyLjE5IDIuMTkgMCAwIDEtMS4wOS0xLjg4di0yLjAxYzAtLjA2IDAtLjEzLS4wMi0uMTl2LS4wNGMtLjAzLS4wNi0uMDUtLjExLS4wOC0uMTdsLS4wMi0uMDJzLS4wNi0uMDktLjEtLjEzTDguMjkgMTlzLS4wOS0uMDgtLjE1LS4xMWgtLjAxbC0zLjQ3LTIuMDJhLjgzLjgzIDAgMCAwLS44MSAwTC4zNyAxOC44OGEuODcuODcgMCAwIDAtLjM3LjcxdjQuMDFjMCAuMjkuMTUuNTUuNC43bDMuNDcgMi4wMWguMDJjLjA1LjA0LjExLjA2LjE3LjA4aC4wM2MuMDUuMDIuMTEuMDMuMTYuMDNoLjAzYy4wNiAwIC4xMiAwIC4xOC0uMDJoLjA0Yy4wNi0uMDMuMTItLjA1LjE4LS4wOGwxLjc0LTFjLjY3LS4zOSAxLjUtLjM5IDIuMTcgMHMxLjA5IDEuMTEgMS4wOSAxLjg4djIuMDFjMCAuMDcgMCAuMTMuMDIuMTl2LjA0Yy4wMy4wNi4wNS4xMS4wOC4xN2wuMDIuMDJzLjA2LjA5LjEuMTRsLjAyLjAycy4wOS4wOC4xNS4xMWguMDFsMy40OCAyLjAyYy4yNS4xNC41Ni4xNC44MSAwbDMuNDgtMi4wMWMuMjUtLjE0LjQtLjQxLjQtLjdWMjUuMmEuODEuODEgMCAwIDAtLjQtLjdaIiBzdHlsZT0iZmlsbDojNDI5M2Q5Ii8+PC9zdmc+
-[deepwiki-link]: https://deepwiki.com/CherryHQ/cherry-studio-app
-[twitter-shield]: https://img.shields.io/badge/Twitter-CherryStudioApp-0088CC?logo=x
-[twitter-link]: https://twitter.com/CherryStudioHQ
-[discord-shield]: https://img.shields.io/badge/Discord-@CherryStudio-0088CC?logo=discord
-[discord-link]: https://discord.gg/wez8HtpxqQ
-[telegram-shield]: https://img.shields.io/badge/Telegram-@CherryStudioAI-0088CC?logo=telegram
-[telegram-link]: https://t.me/CherryStudioAI
+---
 
-<!-- Store & Repository Badges -->
+## ❤️ Support Provenance
 
-[github-release-shield]: https://img.shields.io/github/v/release/CherryHQ/cherry-studio-app?logo=github
-[github-release-link]: https://github.com/CherryHQ/cherry-studio-app/releases
-[appstore-shield]: https://img.shields.io/badge/App_Store-iOS-18181B?logo=apple&logoColor=white
-[appstore-us-link]: https://apps.apple.com/us/app/cherry-studio-ai-workstation/id6809783714
-[googleplay-shield]: https://img.shields.io/badge/Google_Play-Android-18181B?logo=googleplay&logoColor=white
-[googleplay-link]: https://play.google.com/store/apps/details?id=com.cherryai.cherrystudio_app
-[github-contributors-shield]: https://img.shields.io/github/contributors/CherryHQ/cherry-studio-app?logo=github
-[github-contributors-link]: https://github.com/CherryHQ/cherry-studio-app/graphs/contributors
+Provenance has been **free and open-source since 2013**. If it's brought you joy, please consider supporting ongoing development — every contribution keeps the project alive and improving.
 
-<!-- License & Sponsor -->
+<table>
+<tr>
+<td width="50%" valign="top">
 
-[license-shield]: https://img.shields.io/badge/License-AGPLv3-important.svg?logo=gnu
-[license-link]: https://www.gnu.org/licenses/agpl-3.0
-[commercial-shield]: https://img.shields.io/badge/License-Contact-white.svg?logoColor=white&logo=telegram&color=blue
-[commercial-link]: mailto:license@cherry-ai.com?subject=Commercial%20License%20Inquiry
-[sponsor-shield]: https://img.shields.io/badge/Sponsor-FF6699.svg?logo=githubsponsors&logoColor=white
-[sponsor-link]: https://github.com/CherryHQ/cherry-studio/blob/main/docs/dev/sponsor.md
+### 📱 Provenance Plus — In-App
+The best way to support us while unlocking premium features. **One purchase also unlocks Plus in iFly and iCube when they launch**: monthly, annual or lifetime Plus bought in any of these apps works in the others (keep the app you bought it in installed on the same device).
+
+| Plan | Price | Perks |
+|------|-------|-------|
+| Monthly | $4.99 / mo | iCloud sync, priority support |
+| Annual | $49.99 / yr | All above + savings |
+| Lifetime | $119.99 one-time | All above, forever |
+| Apple TV | **Free** | CloudKit sync always free on tvOS |
+
+**[Get Provenance Plus →](https://provenance-emu.com/plus/)**
+
+</td>
+<td width="50%" valign="top">
+
+### 💸 One-Time & Recurring Donations
+
+| Platform | Link | Notes |
+|----------|------|-------|
+| ⭐ GitHub Sponsors | [github.com/sponsors/JoeMatt](https://github.com/sponsors/JoeMatt) | Listed in README |
+| 🎨 Patreon | [patreon.com/provenance](https://www.patreon.com/provenance) | TestFlight beta queue |
+| ☕ Buy Me a Coffee | [buymeacoffee.com/joemattiello](https://buymeacoffee.com/joemattiello) | Quick one-time support |
+| 🤝 Open Collective | [opencollective.com/provenanceemu](https://opencollective.com/provenanceemu) | Transparent org funding |
+
+</td>
+</tr>
+</table>
+
+> 🏆 **GitHub Sponsors** are automatically recognized in the [Sponsors](#sponsors) section of this README.<br>
+> 🎮 **Patreon supporters** get a dedicated TestFlight invitation queue — more slots, earlier access.<br>
+> 💜 Every dollar goes directly toward development, infrastructure, and keeping Provenance free.
+
+---
+
+## 🙏 Upstream Projects
+
+Provenance wouldn't exist without these incredible open-source projects. Please consider supporting them!
+
+<details>
+<summary>Show all cores & libraries</summary>
+<br>
+
+| Core | System(s) | Project |
+|---|---|---|
+| DuckStation | PlayStation | https://www.duckstation.org |
+| PPSSPP | PSP | https://www.ppsspp.org |
+| Dolphin | GameCube / Wii | https://dolphin-emu.org |
+| emuThreeDS (Citra/Azahar) | 3DS | https://github.com/emuPlace/emuThreeDS |
+| Flycast | Dreamcast | https://github.com/flyinghead/flycast |
+| Mednafen | Multi-system | https://mednafen.github.io |
+| Mupen64Plus-NX | N64 | https://github.com/mupen64plus |
+| GLideN64 | N64 (graphics) | https://github.com/gonetz/GLideN64 |
+| Genesis Plus GX | Sega multi | https://github.com/ekeeke/Genesis-Plus-GX |
+| SNES9x | SNES | https://www.snes9x.com |
+| bsnes | SNES | https://github.com/bsnes-emu/bsnes |
+| Gambatte | GB / GBC | https://github.com/sinamas/gambatte |
+| VBA-M / mGBA | GBA | https://vba-m.com / https://mgba.io |
+| melonDS | DS | https://melonds.kuribo64.net |
+| DeSmuME | DS | https://desmume.org |
+| FCEUX / Nestopia | NES | https://fceux.com / https://nestopia.sourceforge.net |
+| PicoDrive | Sega 32X / CD | https://github.com/notaz/picodrive |
+| PCSX-ReARMed | PlayStation | https://github.com/notaz/pcsx_rearmed |
+| Stella | Atari 2600 | https://stella-emu.github.io |
+| Hatari | Atari ST | https://hatari.tuxfamily.org |
+| Opera | 3DO | https://github.com/libretro/opera-libretro |
+| FreeIntv | Intellivision | https://github.com/libretro/FreeIntv |
+| Gearcoleco | ColecoVision | https://github.com/drhelius/Gearcoleco |
+| Fuse | ZX Spectrum | https://fuse-emulator.sourceforge.net |
+| PokeMini | Pokémon mini | https://sourceforge.net/projects/pokemini |
+| Potator | Supervision | https://github.com/alekmaul/potator |
+| VecX | Vectrex | https://www.bannister.org/software/vecx.htm |
+| libretro / RetroArch | Framework | https://www.libretro.com |
+| OpenEmu | Framework inspiration | https://openemu.org |
+| OpenVGDB | ROM database | https://github.com/OpenVGDB/OpenVGDB |
+| RetroAchievements | Achievements | https://retroachievements.org |
+
+</details>
+
+---
+
+### Collaborators
+
+<!-- readme: collaborators -start -->
+<table>
+<tr>
+    <td align="center">
+        <a href="https://github.com/jasarien">
+            <img src="https://avatars.githubusercontent.com/u/104444?v=4" width="100;" alt="jasarien"/>
+            <br />
+            <sub><b>James Addyman</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/JoeMatt">
+            <img src="https://avatars.githubusercontent.com/u/399864?v=4" width="100;" alt="JoeMatt"/>
+            <br />
+            <sub><b>Joe Mattiello</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/sevdestruct">
+            <img src="https://avatars.githubusercontent.com/u/3118097?v=4" width="100;" alt="sevdestruct"/>
+            <br />
+            <sub><b>Sev</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/mrjschulte">
+            <img src="https://avatars.githubusercontent.com/u/30782821?v=4" width="100;" alt="mrjschulte"/>
+            <br />
+            <sub><b>MrJs</b></sub>
+        </a>
+    </td></tr>
+</table>
+<!-- readme: collaborators -end -->
+
+### Contributors
+
+<!-- readme: JoeMatt/-,jasarien/-,sevdestruct/-,mrjschulte/-,contributors -start -->
+<table>
+<tr>
+    <td align="center">
+        <a href="https://github.com/JoeMatt">
+            <img src="https://avatars.githubusercontent.com/u/399864?v=4" width="100;" alt="JoeMatt"/>
+            <br />
+            <sub><b>Joe Mattiello</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/jasarien">
+            <img src="https://avatars.githubusercontent.com/u/104444?v=4" width="100;" alt="jasarien"/>
+            <br />
+            <sub><b>James Addyman</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/sevdestruct">
+            <img src="https://avatars.githubusercontent.com/u/3118097?v=4" width="100;" alt="sevdestruct"/>
+            <br />
+            <sub><b>Sev</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/dnicolson">
+            <img src="https://avatars.githubusercontent.com/u/2276355?v=4" width="100;" alt="dnicolson"/>
+            <br />
+            <sub><b>Dave Nicolson</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/mrjschulte">
+            <img src="https://avatars.githubusercontent.com/u/30782821?v=4" width="100;" alt="mrjschulte"/>
+            <br />
+            <sub><b>MrJs</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/cheif">
+            <img src="https://avatars.githubusercontent.com/u/678919?v=4" width="100;" alt="cheif"/>
+            <br />
+            <sub><b>Dan Berglund</b></sub>
+        </a>
+    </td></tr>
+<tr>
+    <td align="center">
+        <a href="https://github.com/ToddLa">
+            <img src="https://avatars.githubusercontent.com/u/4494698?v=4" width="100;" alt="ToddLa"/>
+            <br />
+            <sub><b>Todd Laney</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/braindx">
+            <img src="https://avatars.githubusercontent.com/u/2925848?v=4" width="100;" alt="braindx"/>
+            <br />
+            <sub><b>Jay Mattis</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/marcelvoss">
+            <img src="https://avatars.githubusercontent.com/u/5435925?v=4" width="100;" alt="marcelvoss"/>
+            <br />
+            <sub><b>Marcel Voss</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/josejulio">
+            <img src="https://avatars.githubusercontent.com/u/3845764?v=4" width="100;" alt="josejulio"/>
+            <br />
+            <sub><b>Josejulio Martínez</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/ac90b671">
+            <img src="https://avatars.githubusercontent.com/u/819739?v=4" width="100;" alt="ac90b671"/>
+            <br />
+            <sub><b>Max Rahm</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/rafcabezas">
+            <img src="https://avatars.githubusercontent.com/u/1199743?v=4" width="100;" alt="rafcabezas"/>
+            <br />
+            <sub><b>Raf Cabezas</b></sub>
+        </a>
+    </td></tr>
+<tr>
+    <td align="center">
+        <a href="https://github.com/leolobato">
+            <img src="https://avatars.githubusercontent.com/u/134285?v=4" width="100;" alt="leolobato"/>
+            <br />
+            <sub><b>Leo Lobato</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/willco007">
+            <img src="https://avatars.githubusercontent.com/u/4294739?v=4" width="100;" alt="willco007"/>
+            <br />
+            <sub><b>Will Cosgrove</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/apexad">
+            <img src="https://avatars.githubusercontent.com/u/1437332?v=4" width="100;" alt="apexad"/>
+            <br />
+            <sub><b>Alex Martin</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/error404-na">
+            <img src="https://avatars.githubusercontent.com/u/1178084?v=4" width="100;" alt="error404-na"/>
+            <br />
+            <sub><b>Error404-na</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/zydeco">
+            <img src="https://avatars.githubusercontent.com/u/158216?v=4" width="100;" alt="zydeco"/>
+            <br />
+            <sub><b>Jesús A. Álvarez</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/DanielFontes">
+            <img src="https://avatars.githubusercontent.com/u/3082083?v=4" width="100;" alt="DanielFontes"/>
+            <br />
+            <sub><b>Daniel Fontes</b></sub>
+        </a>
+    </td></tr>
+<tr>
+    <td align="center">
+        <a href="https://github.com/stuartjmoore">
+            <img src="https://avatars.githubusercontent.com/u/642708?v=4" width="100;" alt="stuartjmoore"/>
+            <br />
+            <sub><b>Stuart Moore</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/yoshisuga">
+            <img src="https://avatars.githubusercontent.com/u/564774?v=4" width="100;" alt="yoshisuga"/>
+            <br />
+            <sub><b>Yoshisuga</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/cplr">
+            <img src="https://avatars.githubusercontent.com/u/10874576?v=4" width="100;" alt="cplr"/>
+            <br />
+            <sub><b>Cplr</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/SteveBarnegren">
+            <img src="https://avatars.githubusercontent.com/u/6288713?v=4" width="100;" alt="SteveBarnegren"/>
+            <br />
+            <sub><b>Steve Barnegren</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/jabwd">
+            <img src="https://avatars.githubusercontent.com/u/160014?v=4" width="100;" alt="jabwd"/>
+            <br />
+            <sub><b>Antwan Van Houdt</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/james-richards-privitar">
+            <img src="https://avatars.githubusercontent.com/u/61580341?v=4" width="100;" alt="james-richards-privitar"/>
+            <br />
+            <sub><b>James Richards</b></sub>
+        </a>
+    </td></tr>
+<tr>
+    <td align="center">
+        <a href="https://github.com/drakkhen">
+            <img src="https://avatars.githubusercontent.com/u/1428488?v=4" width="100;" alt="drakkhen"/>
+            <br />
+            <sub><b>Drakkhen</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/nenge123">
+            <img src="https://avatars.githubusercontent.com/u/16117315?v=4" width="100;" alt="nenge123"/>
+            <br />
+            <sub><b>Nenge123</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/thales17">
+            <img src="https://avatars.githubusercontent.com/u/782602?v=4" width="100;" alt="thales17"/>
+            <br />
+            <sub><b>Adam Richardson</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/ianclawson">
+            <img src="https://avatars.githubusercontent.com/u/18663382?v=4" width="100;" alt="ianclawson"/>
+            <br />
+            <sub><b>Ian Clawson</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/stefz">
+            <img src="https://avatars.githubusercontent.com/u/573472?v=4" width="100;" alt="stefz"/>
+            <br />
+            <sub><b>Stefano Zanetti</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/thedrick">
+            <img src="https://avatars.githubusercontent.com/u/796488?v=4" width="100;" alt="thedrick"/>
+            <br />
+            <sub><b>Tyler Hedrick</b></sub>
+        </a>
+    </td></tr>
+    <tr><td align="center">
+        <a href="https://github.com/rf2222222">
+            <img src="https://avatars.githubusercontent.com/u/6903427?v=4" width="100;" alt="rf2222222"/>
+            <br />
+            <sub><b>Richard</b></sub>
+        </a>
+    </td></tr>
+</table>
+<!-- readme: JoeMatt/-,jasarien/-,sevdestruct/-,mrjschulte/-,contributors -end -->
+
+### Sponsors
+
+<!-- readme: sponsors -start -->
+<table>
+</table>
+<!-- readme: sponsors -end -->
+
+### Bots
+
+<!-- readme: bots -start -->
+<table>
+</table>
+<!-- readme: bots -end -->
+
+---
+
+## License Attribution
+
+Provenance bundles 60+ open-source emulator cores and libraries under a variety of licenses (GPL, LGPL, MIT/Expat, BSD, and others). Each core's license and copyright holder are recorded in its `Core.plist` and displayed in the app's **About > Licenses** screen.
+
+For the full machine-readable table of all bundled projects and their licenses, see **[LICENSES.md](LICENSES.md)** (auto-generated from `Core.plist` files by `Scripts/generators/generate_licenses.py`).
+
+See [LICENSE.md](LICENSE.md) for Provenance's own license terms.
+
+---
+
+<sub>Copyright © 2016–2026 Joseph Mattiello and the Provenance contributors. All rights reserved. Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: (1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. (2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in documentation and/or other materials provided with the distribution. (3) Neither the name Provenance nor the names of its contributors may be used to endorse products derived from this software without prior written permission. (4) The Provenance name, logo, and associated trademarks may NOT be used in any commercial redistribution. See <a href="LICENSE.md">LICENSE.md</a> for the full terms.</sub>

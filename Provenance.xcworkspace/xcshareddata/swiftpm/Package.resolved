@@ -1,0 +1,955 @@
+{
+  "pins" : [
+    {
+      "identity" : "animatedgradient",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/exyte/AnimatedGradient.git",
+      "state" : {
+        "revision" : "c0e19120abda483a61058721c6c7d65c82c4ebe9",
+        "version" : "1.0.1"
+      }
+    },
+    {
+      "identity" : "appcenter-sdk-apple",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/microsoft/appcenter-sdk-apple.git",
+      "state" : {
+        "revision" : "6e80209277b04bb793be3d04baf719b89560b054",
+        "version" : "5.12.1"
+      }
+    },
+    {
+      "identity" : "bitbytedata",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/tsolomko/BitByteData",
+      "state" : {
+        "revision" : "e1a5443be67daf0833cbb5f4fa3a06a265ca3105",
+        "version" : "2.1.0"
+      }
+    },
+    {
+      "identity" : "buildenvironment",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/DimaRU/BuildEnvironment.git",
+      "state" : {
+        "revision" : "ecef6529c9bf3be2fb1569f19ee0b85cfb7d0a12",
+        "version" : "1.1.1"
+      }
+    },
+    {
+      "identity" : "continuitykit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/ContinuityKit.git",
+      "state" : {
+        "revision" : "5342a2cbca93042f7324285aec821e2592c86d11",
+        "version" : "2.0.3"
+      }
+    },
+    {
+      "identity" : "core-4do",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-4DO.git",
+      "state" : {
+        "revision" : "52e2a27deae1e38da0f40a7979f37ab229af84d0"
+      }
+    },
+    {
+      "identity" : "core-atari800",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-Atari800.git",
+      "state" : {
+        "revision" : "014142aa7bd7322b92c094e5c1b4fe534d6b1da9",
+        "version" : "0.1.3"
+      }
+    },
+    {
+      "identity" : "core-bliss",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-Bliss.git",
+      "state" : {
+        "revision" : "3147591789761600a7bde45e80fc045e68818a2f"
+      }
+    },
+    {
+      "identity" : "core-crabemu",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-CrabEmu.git",
+      "state" : {
+        "revision" : "2a5d9a2882276bae23aaa0e75b416460f4cfe635"
+      }
+    },
+    {
+      "identity" : "core-fceux",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-FCEUX.git",
+      "state" : {
+        "revision" : "202b6894ed55e11b4b9559271ec9e73a80ab98f0",
+        "version" : "0.1.2"
+      }
+    },
+    {
+      "identity" : "core-gambatte",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-Gambatte.git",
+      "state" : {
+        "revision" : "fc84f3406be02d77f7f6635c87648bd562f64ce2",
+        "version" : "0.2.0"
+      }
+    },
+    {
+      "identity" : "core-gen-plus-gx",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-Gen-Plus-GX.git",
+      "state" : {
+        "revision" : "80552c9ecf154dd239a95dd68150ff480a9c522c",
+        "version" : "0.1.0"
+      }
+    },
+    {
+      "identity" : "core-mednafen",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-Mednafen.git",
+      "state" : {
+        "revision" : "e30815d7f802e3e9c4ffd4acf221f294c3601fc1",
+        "version" : "0.1.3"
+      }
+    },
+    {
+      "identity" : "core-mgba",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-mGBA.git",
+      "state" : {
+        "revision" : "61c8eaa82a470b127df83e45ad4c1aaa59f87961",
+        "version" : "0.9.0"
+      }
+    },
+    {
+      "identity" : "core-mupen64plus",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-Mupen64Plus.git",
+      "state" : {
+        "revision" : "c2872b49b34e10d48fa765183a5c7c654485230e",
+        "version" : "0.1.3"
+      }
+    },
+    {
+      "identity" : "core-picodrive",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-PicoDrive.git",
+      "state" : {
+        "revision" : "863884d607a1e79fa5272a721fd0a30860de17f8",
+        "version" : "0.1.3"
+      }
+    },
+    {
+      "identity" : "core-ppsspp",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-PPSSPP.git",
+      "state" : {
+        "revision" : "1fd080a61cd43ec75ca34cf486ec88addb5254b5",
+        "version" : "0.1.3"
+      }
+    },
+    {
+      "identity" : "core-prosystem",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-ProSystem.git",
+      "state" : {
+        "revision" : "a84db9c3e8ec18c3c470b5cc53ad2207b6f91e53",
+        "version" : "0.1.1"
+      }
+    },
+    {
+      "identity" : "core-snes9x",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-SNES9x.git",
+      "state" : {
+        "revision" : "7b33a6a68a876baf78db33084c5d186c4aadcace",
+        "version" : "0.1.2"
+      }
+    },
+    {
+      "identity" : "core-stella",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-Stella.git",
+      "state" : {
+        "revision" : "9c82ee54a6623dd8706d350ddcfaf28a41c23e9c",
+        "version" : "0.1.7"
+      }
+    },
+    {
+      "identity" : "core-tgbdual",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-TGBDual.git",
+      "state" : {
+        "revision" : "69319b92759b431500b363aa14497a0cd587ca68",
+        "version" : "0.1.1"
+      }
+    },
+    {
+      "identity" : "core-visualboyadvance",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/Core-VisualBoyAdvance.git",
+      "state" : {
+        "revision" : "e73db8d03f956d96cd4ec9477c15fa33684aeadf",
+        "version" : "0.1.2"
+      }
+    },
+    {
+      "identity" : "daterangepicker",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/MrAsterisco/DateRangePicker",
+      "state" : {
+        "revision" : "8bad437603a0559cfe29e69df4ef1981ddfb5f2b",
+        "version" : "1.0.4"
+      }
+    },
+    {
+      "identity" : "defaults",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/sindresorhus/Defaults.git",
+      "state" : {
+        "revision" : "00a7465a0668a87fa159e779b9d80f1f9652357e",
+        "version" : "9.0.9"
+      }
+    },
+    {
+      "identity" : "emulator-content-server",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/emulator-content-server.git",
+      "state" : {
+        "revision" : "84aac46911699417748cef6627f77eb899657676",
+        "version" : "0.1.16"
+      }
+    },
+    {
+      "identity" : "floatingbutton",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/exyte/FloatingButton.git",
+      "state" : {
+        "revision" : "10d2671e4678cf9400fcaee29dac2b20d40f2b38",
+        "version" : "1.4.1"
+      }
+    },
+    {
+      "identity" : "freemiumkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/FlineDev/FreemiumKit.git",
+      "state" : {
+        "revision" : "540652a0a0ba8b1a998e6022d944e42ee545d867",
+        "version" : "1.19.0"
+      }
+    },
+    {
+      "identity" : "gamepadkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/GamepadKit.git",
+      "state" : {
+        "revision" : "eac85db421185b14dec955fb0c8b35723306358e",
+        "version" : "0.4.2"
+      }
+    },
+    {
+      "identity" : "highlightr",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/raspu/Highlightr.git",
+      "state" : {
+        "revision" : "05e7fcc63b33925cd0c1faaa205cdd5681e7bbef",
+        "version" : "2.3.0"
+      }
+    },
+    {
+      "identity" : "macdesktopkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/MacDesktopKit.git",
+      "state" : {
+        "revision" : "2444bfa3e07b2bfd50e6f638bedd127b2bb75602"
+      }
+    },
+    {
+      "identity" : "markdownview",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/LiYanan2004/MarkdownView.git",
+      "state" : {
+        "revision" : "6b459bcdeba67f26a07390c378f7a55ae0e3d6d4",
+        "version" : "3.1.0"
+      }
+    },
+    {
+      "identity" : "opendateinterval",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/MrAsterisco/OpenDateInterval",
+      "state" : {
+        "revision" : "acf88f98adae4ef2f7040d3fcc23685b094b219b",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "openssl",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/krzyzanowskim/OpenSSL",
+      "state" : {
+        "revision" : "0a6149bff4fb00921ce0ec1811f726b166638095",
+        "version" : "3.6.5000"
+      }
+    },
+    {
+      "identity" : "plcrashreporter",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/microsoft/PLCrashReporter.git",
+      "state" : {
+        "revision" : "0254f941c646b1ed17b243654723d0f071e990d0",
+        "version" : "1.12.2"
+      }
+    },
+    {
+      "identity" : "plzmasdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/OlehKulykov/PLzmaSDK.git",
+      "state" : {
+        "branch" : "1.2.5",
+        "revision" : "ee2666a06aa1f6632d5060d1cf316520ed8aecbd"
+      }
+    },
+    {
+      "identity" : "pvappextensions",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVAppExtensions.git",
+      "state" : {
+        "revision" : "1f482e34eb3b6795602268bad207f6b8eeaf0f88"
+      }
+    },
+    {
+      "identity" : "pvarchivekit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVArchiveKit.git",
+      "state" : {
+        "revision" : "5a288c6228f7e46ba1e9ab6621db1b589670d7a0"
+      }
+    },
+    {
+      "identity" : "pvarchivingformats",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVArchivingFormats.git",
+      "state" : {
+        "revision" : "9f96c98b9226de4ba616ed753153cc192b5dd225",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvbuttonaudio",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVButtonAudio.git",
+      "state" : {
+        "revision" : "67eb92a3c386d05ed3c2a6edd95fbebeebf21a81",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvcloudsync",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCloudSync.git",
+      "state" : {
+        "revision" : "ee929fdb7407c649c0714266959ccde1e7c48787",
+        "version" : "1.2.0"
+      }
+    },
+    {
+      "identity" : "pvcontrollerdsu",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVControllerDSU.git",
+      "state" : {
+        "revision" : "469e04f60e5c9ab2ee8b2760cf705ec250efec75",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvcore-atari800",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-Atari800.git",
+      "state" : {
+        "revision" : "7b1838a933e5dbb16cc84f5e327949111df0d5d6"
+      }
+    },
+    {
+      "identity" : "pvcore-ep128emu",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-ep128emu.git",
+      "state" : {
+        "revision" : "c4add1a7172ac5bede89a553099b73fd785e6cfd"
+      }
+    },
+    {
+      "identity" : "pvcore-fceu",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-FCEU.git",
+      "state" : {
+        "revision" : "d2cad7e51da05b7f16b02a6991476c402835080d"
+      }
+    },
+    {
+      "identity" : "pvcore-gambatte",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-Gambatte.git",
+      "state" : {
+        "revision" : "c514963fb7fd33f6a8befc3c8ad0de8ce5946c11"
+      }
+    },
+    {
+      "identity" : "pvcore-genesis-plus-gx",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-Genesis-Plus-GX.git",
+      "state" : {
+        "revision" : "9f94a0fe63d68b00686ee91e4963f8ba22614c27"
+      }
+    },
+    {
+      "identity" : "pvcore-mednafen",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-Mednafen.git",
+      "state" : {
+        "revision" : "eab70f2f2154c1fefce007944c7297188565135e"
+      }
+    },
+    {
+      "identity" : "pvcore-mgba",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-mGBA.git",
+      "state" : {
+        "revision" : "de26dcf4750e03ac9ce8f1c2bc42f9a2c3dd39b5"
+      }
+    },
+    {
+      "identity" : "pvcore-mupen64plus",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-Mupen64Plus.git",
+      "state" : {
+        "revision" : "ec665bdc14a51b30d7f31472631f02be07c05661"
+      }
+    },
+    {
+      "identity" : "pvcore-picodrive",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-PicoDrive.git",
+      "state" : {
+        "revision" : "a3947234d11ece97abab65362b1aa60ed2157616"
+      }
+    },
+    {
+      "identity" : "pvcore-prosystem",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-ProSystem.git",
+      "state" : {
+        "revision" : "46416734beb08f4f58390176a3d0a6c82a4917c4"
+      }
+    },
+    {
+      "identity" : "pvcore-snes9x",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-snes9x.git",
+      "state" : {
+        "revision" : "575a0f07fe7858b06ef27a21d84824fe797a7e9f"
+      }
+    },
+    {
+      "identity" : "pvcore-stella",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-Stella.git",
+      "state" : {
+        "revision" : "e9b62b6807eaa3a9aeaa821a0b038e91e39127a8"
+      }
+    },
+    {
+      "identity" : "pvcore-tgbdual",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-TGBDual.git",
+      "state" : {
+        "revision" : "87eecbd3878046c53c2fed1641b8277a689823b6"
+      }
+    },
+    {
+      "identity" : "pvcore-visualboyadvance-m",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCore-VisualBoyAdvance-M.git",
+      "state" : {
+        "revision" : "d75fb768445dc99ce1674cc99f095dc2742e6037"
+      }
+    },
+    {
+      "identity" : "pvcorebridgeretro",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCoreBridgeRetro.git",
+      "state" : {
+        "revision" : "c1fab46bc9e83692de52221e2b126cfa82619264"
+      }
+    },
+    {
+      "identity" : "pvcorediscovery",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCoreDiscovery.git",
+      "state" : {
+        "revision" : "2cd9217974299836e35ea26c720a1733651d6067"
+      }
+    },
+    {
+      "identity" : "pvcoresdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVCoreSDK.git",
+      "state" : {
+        "revision" : "d5d70abd130d17c94cae0d6bb0a95831d31c5f1e"
+      }
+    },
+    {
+      "identity" : "pvdependencies",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVDependencies.git",
+      "state" : {
+        "revision" : "b464b29a27b392fc04d270cf841b30f5538e8b30",
+        "version" : "1.0.2"
+      }
+    },
+    {
+      "identity" : "pvfeatureflags",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVFeatureFlags.git",
+      "state" : {
+        "revision" : "5198e3321b4181e6e300d910314ad33006d8a1b9",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvhashing",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVHashing.git",
+      "state" : {
+        "revision" : "b2379bf52a50255961c7e549b5896507f41a7bc1",
+        "version" : "1.0.1"
+      }
+    },
+    {
+      "identity" : "pvhelp",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVHelp.git",
+      "state" : {
+        "revision" : "a92329501deec264225f64afe32f976fb29534d7",
+        "version" : "1.0.3"
+      }
+    },
+    {
+      "identity" : "pvjit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVJIT.git",
+      "state" : {
+        "revision" : "2a25c7d97043d0c7cb4058857b71d468a5d9e454",
+        "version" : "1.2.1"
+      }
+    },
+    {
+      "identity" : "pvlibrarykit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVLibraryKit.git",
+      "state" : {
+        "revision" : "859755685d27c3286b709aed169de89a3a787bc6"
+      }
+    },
+    {
+      "identity" : "pvlibraryservices",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVLibraryServices.git",
+      "state" : {
+        "revision" : "08a3accbc7ddfb1ba98b9f4500d12599654ff911"
+      }
+    },
+    {
+      "identity" : "pvlibrarysnapshot",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVLibrarySnapshot.git",
+      "state" : {
+        "revision" : "4f1b5e50af688793083f18cafcffa8c8dd9bf1a3",
+        "version" : "1.2.0"
+      }
+    },
+    {
+      "identity" : "pvlogging",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVLogging.git",
+      "state" : {
+        "revision" : "88015b9ec48ee7b29b28f192b0782d7bfcb62550",
+        "version" : "1.0.1"
+      }
+    },
+    {
+      "identity" : "pvlookup",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVLookup.git",
+      "state" : {
+        "revision" : "966b84be32a602f543c0ce2eb6f32d316d307e85",
+        "version" : "1.2.3"
+      }
+    },
+    {
+      "identity" : "pvmoltenvk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVMoltenVK.git",
+      "state" : {
+        "revision" : "edb5825165990d2ef46f6071eae1d9468bfa23c6",
+        "version" : "1.4.2"
+      }
+    },
+    {
+      "identity" : "pvnetplay",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVNetplay.git",
+      "state" : {
+        "revision" : "526e302f84be77986896e9fe33fd92693da2b5fe",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvopticaldiscreader",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVOpticalDiscReader.git",
+      "state" : {
+        "revision" : "db0756e6fa4ce847cdf5105511620a0e2ce7fc48",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvpatchengine",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVPatchEngine.git",
+      "state" : {
+        "revision" : "2f07bfcae1b4db39868a8c697668773b47b044cd",
+        "version" : "1.0.5"
+      }
+    },
+    {
+      "identity" : "pvpatching",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVPatching.git",
+      "state" : {
+        "revision" : "737e989a87f9ab20b6686d0fb2e6daafbf66fff7",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvplists",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVPlists.git",
+      "state" : {
+        "revision" : "c61b13c1dcffda4e6c89d9803307e6eb9ff72d3b",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvpresentation",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVPresentation.git",
+      "state" : {
+        "revision" : "9f8aa93554df4af98d6dc5fc2fc288a31701741b"
+      }
+    },
+    {
+      "identity" : "pvrcheevoscore",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVRcheevosCore.git",
+      "state" : {
+        "revision" : "f2940be79e607a1f83aad4026f1f98fdb53aa7e0",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvremotelibrary",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVRemoteLibrary.git",
+      "state" : {
+        "revision" : "8be1eb600eb536f29f964126f4fa8772a57ef3e9",
+        "version" : "0.3.7"
+      }
+    },
+    {
+      "identity" : "pvslangruntime",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVSlangRuntime.git",
+      "state" : {
+        "revision" : "6887b108e27c55476e2966e0c5b1403075e004c9",
+        "version" : "1.1.0"
+      }
+    },
+    {
+      "identity" : "pvsyncrules",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVSyncRules.git",
+      "state" : {
+        "revision" : "198504b2bddbbe9b52ec1aa09f42120e7ca31d17",
+        "version" : "1.0.7"
+      }
+    },
+    {
+      "identity" : "pvsystems",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVSystems.git",
+      "state" : {
+        "revision" : "e3b941208e044ecd5dfb01d70c4ec5f36205733e",
+        "version" : "1.0.5"
+      }
+    },
+    {
+      "identity" : "pvthemes",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVThemes.git",
+      "state" : {
+        "revision" : "1c60e9023bb48d10ea1cd1c0257be4aebeb50ffb"
+      }
+    },
+    {
+      "identity" : "pvui",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVUI.git",
+      "state" : {
+        "revision" : "488166c685cef476076a658f0af86c0e36abc05e"
+      }
+    },
+    {
+      "identity" : "pvusbmanager",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVUSBManager.git",
+      "state" : {
+        "revision" : "ac3ada53f7e3914fda4d1d286cc021f80123ea22",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "pvwebserver",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVWebServer.git",
+      "state" : {
+        "revision" : "0625ad6bb8e16f6fc8c3a0ef8587f9392a5c4aad",
+        "version" : "1.3.6"
+      }
+    },
+    {
+      "identity" : "pvwidgets",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/PVWidgets.git",
+      "state" : {
+        "revision" : "1b707c2faf11e6b680004d29e778b6eee5b8d120",
+        "version" : "0.1.5"
+      }
+    },
+    {
+      "identity" : "realm-core",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/realm/realm-core.git",
+      "state" : {
+        "revision" : "b4192c46305570577c4d08df790fddec5ab3aa04",
+        "version" : "20.1.5"
+      }
+    },
+    {
+      "identity" : "realm-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/realm/realm-swift.git",
+      "state" : {
+        "revision" : "a40ced79265b644a896e393b0f3a37e7916e7de3",
+        "version" : "20.0.6"
+      }
+    },
+    {
+      "identity" : "richtext",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/LiYanan2004/RichText.git",
+      "state" : {
+        "revision" : "a2fb191988f6f2ce60574962c96a0e1846c36dae",
+        "version" : "1.0.0"
+      }
+    },
+    {
+      "identity" : "rxdatasources",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/RxSwiftCommunity/RxDataSources.git",
+      "state" : {
+        "revision" : "90c29b48b628479097fe775ed1966d75ac374518",
+        "version" : "5.0.2"
+      }
+    },
+    {
+      "identity" : "rxrealm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/RxSwiftCommunity/RxRealm.git",
+      "state" : {
+        "revision" : "e5f6f53099dbba7ee461b201bcd17e0d114a9192",
+        "version" : "6.1.1"
+      }
+    },
+    {
+      "identity" : "rxswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ReactiveX/RxSwift.git",
+      "state" : {
+        "revision" : "132aea4f236ccadc51590b38af0357a331d51fa2",
+        "version" : "6.10.2"
+      }
+    },
+    {
+      "identity" : "sentry-cocoa",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/getsentry/sentry-cocoa",
+      "state" : {
+        "revision" : "1864341857f35cf8fafa38fb9426bfa021323c8c",
+        "version" : "9.38.0"
+      }
+    },
+    {
+      "identity" : "siriusrating-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/theappcapital/SiriusRating-iOS.git",
+      "state" : {
+        "revision" : "f2f1d88d960c6438f4b2e2562744f7814304cbf4",
+        "version" : "1.0.8"
+      }
+    },
+    {
+      "identity" : "skinkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/SkinKit",
+      "state" : {
+        "revision" : "5842d4f04da9dadcba08d4baeccc48f9ccd4fb23"
+      }
+    },
+    {
+      "identity" : "steamcontroller",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/SteamController.git",
+      "state" : {
+        "revision" : "55d2fe0484f4cc5ed3535033af6b0218621e37b2"
+      }
+    },
+    {
+      "identity" : "swcompression",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/JoeMatt/SWCompression.git",
+      "state" : {
+        "revision" : "af136a89bca456d1ea488ee877a99346e2f0b1be"
+      }
+    },
+    {
+      "identity" : "swift-async-algorithms",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-async-algorithms",
+      "state" : {
+        "revision" : "13713a4ffdee8abd929f92568ee9462a46ae26e0",
+        "version" : "1.1.7"
+      }
+    },
+    {
+      "identity" : "swift-atomics",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-atomics.git",
+      "state" : {
+        "revision" : "0442cb5a3f98ab802acb777929fdb446bda11a34",
+        "version" : "1.3.1"
+      }
+    },
+    {
+      "identity" : "swift-cmark",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-cmark.git",
+      "state" : {
+        "revision" : "08ddb528923cc1a6527e02b7a1aee9e516ca749a",
+        "version" : "0.9.0"
+      }
+    },
+    {
+      "identity" : "swift-collections",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-collections.git",
+      "state" : {
+        "revision" : "c423e344e9d88520855da70b8e51c38624895e8b",
+        "version" : "1.7.8"
+      }
+    },
+    {
+      "identity" : "swift-log",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-log.git",
+      "state" : {
+        "revision" : "a8e21d20ba39cdcbd148faf0ea78c7c28206449c",
+        "version" : "1.18.0"
+      }
+    },
+    {
+      "identity" : "swift-markdown",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-markdown.git",
+      "state" : {
+        "revision" : "25cb61d3482054b09ae76ca4f281b1bfe7fe5a43",
+        "version" : "0.9.0"
+      }
+    },
+    {
+      "identity" : "swift-syntax",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-syntax.git",
+      "state" : {
+        "revision" : "79e4b74a295b6eb74a8b585e3a39d29e70c1dbd1",
+        "version" : "603.0.2"
+      }
+    },
+    {
+      "identity" : "swiftgenplugin",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Provenance-Emu/SwiftGenPlugin.git",
+      "state" : {
+        "revision" : "6c9745d44daf3b9db764433e4ea84c438796a714",
+        "version" : "1.1.3"
+      }
+    },
+    {
+      "identity" : "swiftmath",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/mgriebling/SwiftMath.git",
+      "state" : {
+        "revision" : "404bdc709e43d0940e27969db0d98adc6ff39c4b",
+        "version" : "1.8.1"
+      }
+    },
+    {
+      "identity" : "swipecellsui",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/DominikButz/SwipeCellSUI.git",
+      "state" : {
+        "revision" : "980921a595b098f2ad51198becada43bd0f5888e",
+        "version" : "2.1.6"
+      }
+    },
+    {
+      "identity" : "unrar.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/mtgto/Unrar.swift.git",
+      "state" : {
+        "revision" : "ad291067a05079da4f15aa223fc7bb21e883d40c",
+        "version" : "0.6.0"
+      }
+    },
+    {
+      "identity" : "whatsnewkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/SvenTiigi/WhatsNewKit.git",
+      "state" : {
+        "revision" : "6157c77e8be9b3d2310bc680681b61a8d9e290ac",
+        "version" : "2.2.1"
+      }
+    },
+    {
+      "identity" : "ziparchive",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ZipArchive/ZipArchive.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "acc61be58181e635ae77718e66530b4ee7dea4be"
+      }
+    }
+  ],
+  "version" : 2
+}

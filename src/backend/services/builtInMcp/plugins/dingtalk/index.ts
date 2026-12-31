@@ -1,1 +1,0 @@
-export { dingtalkPlugin } from './dingtalkPlugin';

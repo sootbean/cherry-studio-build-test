@@ -1,0 +1,27 @@
+# Devices are set per-call by the `screenshots` lane (Fastfile+Screenshots):
+# snapshot cannot mix iOS and tvOS devices in one run, so the lane invokes it
+# once per device (iPhone 17 Pro Max, iPad Pro 13-inch (M4), Apple TV 4K).
+
+languages([
+  "en-US"
+])
+
+# The name of the scheme which contains the UI Tests
+# Provenance-Screenshots builds UITesting.app (no emulator cores) + ScreenshotUITests.
+scheme "Provenance-Screenshots"
+
+# Where should the resulting screenshots be stored?
+output_directory "./fastlane/screenshots"
+
+# Remove previously generated screenshots before creating new ones
+clear_previous_screenshots true
+
+# Choose which project/workspace to use
+project "./UITesting/UITesting.xcodeproj"
+
+# Test runner configuration. ScreenshotUITests sets its own launch arguments
+# (-SCREENSHOT_MODE, -useMockLibrary, -deepLink <url>) on every launch.
+launch_arguments(["-SCREENSHOT_MODE", "1"])
+
+# For more information about all available options run
+# fastlane action snapshot
