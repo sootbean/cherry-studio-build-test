@@ -165,6 +165,28 @@ describe('AiService.listModels', () => {
     }
   });
 
+  it('keeps a setup key on the selected preset and out of the saved credential rotation', async () => {
+    const provider = createProvider({ id: 'deepseek', presetProviderId: 'deepseek' });
+    const services = createServices({ provider });
+    const fetch = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        async () => new Response(JSON.stringify({ data: [{ id: 'deepseek-chat' }] })),
+      );
+    await new AiService(services).listModels(
+      { providerId: provider.id, throwOnError: true },
+      { provider, apiKey: 'private-canary' },
+    );
+    expect(fetch).toHaveBeenCalled();
+    for (const [input, init] of fetch.mock.calls) {
+      const headers = input instanceof Request ? input.headers : new Headers(init?.headers);
+      expect(headers.get('Authorization')).toBe('Bearer private-canary');
+      expect(String(input)).not.toContain('private-canary');
+    }
+    expect(services.provider.getRotatedApiKey).not.toHaveBeenCalled();
+    expect(services.provider.resolveApiKey).not.toHaveBeenCalled();
+  });
+
   it('requires an explicit provider id', async () => {
     await expect(new AiService(createServices({})).listModels({} as never)).rejects.toThrow(
       'listModels requires providerId',
@@ -250,6 +272,36 @@ describe('AiService.listModels', () => {
       registryModels.slice(1).map((entry) => entry.id),
     );
   });
+
+  it('blocks remote model listing when EXPO_PUBLIC_DEV_MOCK_STRICT=1', async () => {
+    const previousProvider = process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER;
+    const previousStrict = process.env.EXPO_PUBLIC_DEV_MOCK_STRICT;
+    process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER = '1';
+    process.env.EXPO_PUBLIC_DEV_MOCK_STRICT = '1';
+    try {
+      const provider = createProvider({ id: 'openai', presetProviderId: 'openai' });
+      const fetchSpy = jest.spyOn(globalThis, 'fetch');
+
+      await expect(
+        new AiService(createServices({ provider })).listModels({
+          providerId: provider.id,
+          throwOnError: true,
+        }),
+      ).rejects.toThrow(/Offline strict dev-mock mode blocks remote model listing/);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      if (previousProvider === undefined) {
+        delete process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER;
+      } else {
+        process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER = previousProvider;
+      }
+      if (previousStrict === undefined) {
+        delete process.env.EXPO_PUBLIC_DEV_MOCK_STRICT;
+      } else {
+        process.env.EXPO_PUBLIC_DEV_MOCK_STRICT = previousStrict;
+      }
+    }
+  });
 });
 
 describe('AiService.generateImage', () => {
@@ -317,6 +369,41 @@ describe('AiService.generateImage', () => {
       expect(params.providerOptions?.openai).toEqual({ background: 'opaque', quality: 'high' });
     },
   );
+
+  it('blocks remote image generation when EXPO_PUBLIC_DEV_MOCK_STRICT=1', async () => {
+    const previousProvider = process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER;
+    const previousStrict = process.env.EXPO_PUBLIC_DEV_MOCK_STRICT;
+    process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER = '1';
+    process.env.EXPO_PUBLIC_DEV_MOCK_STRICT = '1';
+    try {
+      const provider = createProvider({ id: 'openai', presetProviderId: 'openai' });
+      const model = createModel('gpt-image-1', {
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        providerId: provider.id,
+      });
+
+      await expect(
+        new AiService(createServices({ model, provider })).generateImage({
+          mode: 'generate',
+          paramValues: {},
+          prompt: 'Draw a cat.',
+          uniqueModelId: model.id,
+        }),
+      ).rejects.toThrow(/Offline strict dev-mock mode blocks real provider image generation/);
+      expect(aiCoreGenerateImage).not.toHaveBeenCalled();
+    } finally {
+      if (previousProvider === undefined) {
+        delete process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER;
+      } else {
+        process.env.EXPO_PUBLIC_DEV_MOCK_PROVIDER = previousProvider;
+      }
+      if (previousStrict === undefined) {
+        delete process.env.EXPO_PUBLIC_DEV_MOCK_STRICT;
+      } else {
+        process.env.EXPO_PUBLIC_DEV_MOCK_STRICT = previousStrict;
+      }
+    }
+  });
 });
 
 function createServices({

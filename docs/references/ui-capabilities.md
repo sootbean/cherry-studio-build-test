@@ -13,20 +13,24 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | --- | --- |
 | Standard action, stateful action, grouped chrome toolbar, fixed primary action with a hint, or custom press target | `Button`, `ButtonGroup`, `PageAction`, `TactilePressable` |
 | Selectable chip or static tag | `Chip`, `Badge` |
+| Short lists with optional numbering, rich rows and a local preview | `ContentList` |
+| Inline advice and decorative symbols | `NoticeLine`, `Glyph` |
 | Text roles, validation and editable input | `Typography`, `TextField`, `Input`, `NumericInput` |
 | Grouped settings, compact values and protected actions | `Section`, `ValueRow`, `LockedGroup`, `LockedTrigger` |
 | One choice, binary state, bounded value or calendar range | `RadioGroup`, `Switch`, `Slider`, `Stepper`, `DateRangePicker` |
 | Search within a picker, a field or a page of grouped results | `Picker`, `SearchField`, `SearchPanel` |
 | Short choices, indexed collections or icon selection | `OptionPickerBottomSheet`, `IndexedPicker`, `IconPickerBottomSheet` |
-| Reorder by drag or edit toolbar actions accessibly | `Sortable`, `useSortableScrollController`, `ActionEditor` |
+| Controlled emoji search, categories and single selection inside a page or sheet | `EmojiGrid` |
+| Reorder by drag or edit toolbar actions accessibly | `Sortable`, `ActionEditor` |
 | Sheet, scrolling sheet content, or page form with fixed actions | `BottomSheet`, `SheetContent`, `FormPage` |
-| Blocking decision, confirmation prompt or anchored explanation | `Dialog`, `useAlert`, `InfoPopover` |
+| Blocking decision, confirmation prompt or anchored explanation | `Dialog`, `useAlert`, `AnchoredInfoPopover` |
 | Interactive spotlight tour or non-blocking contextual feature guide | `FeatureGuideOverlay`, `GuideTarget` |
 | Tap menu, popover or long-press menu | `ActionMenu`, `PopoverMenu`, `ContextMenu` |
-| Keep the subtree mounted while closed, toggle accordion sections, or release closed content | `Accordion`, `AnchoredDrawer`, `DisclosureContent` |
+| Toggle accordion sections or release closed content | `Accordion`, `DisclosureContent` |
 | Empty screen, recoverable inline problem or transient undo | `ContentState`, `RecoveryNotice`, `useToast` |
 | Known progress, compact completion track or unknown duration | `ProgressBar`, `ProgressTrack`, `Spinner` |
-| Route, drawer, toolbar and peer navigation | `NavigationFrame`, `Drawer`, `Toolbar`, `NavigationDock`, `ShortcutGrid`, `Tabs` |
+| Drawer, toolbar and peer navigation | `Drawer`, `Toolbar`, `NavigationDock`, `ShortcutGrid`, `Tabs` |
+| Rolling numeric readout or drag-to-confirm control | `RollingNumber`, `SlideToConfirm` |
 | Catalog, grouped directory, dense choices or identities | `Catalog`, `DirectoryList`, `CompactList`, `IdentityList` |
 | Theme samples and photo placement at conversation or drawer width | `ThemeChoices`, `ConversationPreview`, `SidebarPreview` |
 | Editable identity, animated Cherry IP avatar, glass mirror frame, floating name pill, preset picker, brand mark or status ring | `IdentityAvatar`, `CherryIpAvatar`, `AvatarMirror`, `AvatarNamePill`, `AvatarPresetPickerSheet`, `BrandAvatar`, `AvatarRing` |
@@ -37,10 +41,12 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Dictation, voice feedback and playback | `RecordingControl`, `VoiceVisualizer`, `PlaybackBar` |
 | Browse files, select folders or read documents | `FileCollection`, `FileTree`, `DocumentReader`, `FilePreview` |
 | Still image, zoom, annotation or crop | `Image`, `AttachmentImage`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
+| Interactive answer layouts, controls, charts, status and cited media | `CardContent` |
 | Inline answer (`InteractionCard.Inline`) or vector illustration | `InteractionCard`, `Drawing` |
 | Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar` |
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
-| Usage trends, composition or a single limit | `Analytics`, `RingChart`, `CapacityMeter`, `StorageBreakdownBar` |
+| Single metrics with changes, usage trends, composition or a limit | `Analytics`, `RingChart`, `CapacityMeter`, `StorageBreakdownBar` |
+| Adaptive tables with rich cells, local sorting, category filtering and row actions | `Analytics` |
 
 ## Charts
 
@@ -51,13 +57,12 @@ Pure-display mobile chart primitives (no gestures, no animations):
 | Use case | Public exports |
 | --- | --- |
 | Conclusion-first header wrapper | `ChartFrame` |
-| Vertical bars (single, signed, stacked segments) with peak emphasis | `BarChart` |
+| Signed vertical bars, grouped comparisons and stacked series | `BarChart` |
 | Single or multi-series trend lines on a shared scale with global peak labels | `LineChart` |
 | Single-series area trend with gradient fill and gap breaking | `AreaChart` |
 | Donut breakdown with center total and legend shares | `DonutChart` |
-| Read-only horizontal ranking bars scaled to the largest value | `RankingBarChart` |
+| Horizontal rankings with an optional signed scale | `RankingBarChart` |
 | Compact inline sparkline beside start and end values | `SparklineChart` |
-| Shared empty state, single-value state, palette and scale helpers | `ChartEmpty`, `ChartSingleValue`, `sharedScale`, `measureAxis`, `pickBarLabelIndices`, `pickMultiSeriesKeyPoints` |
 
 Use `size="lg"` for a standalone primary button. It defaults to a pill. Smaller buttons default to
 rounded corners for compact layouts and forms. Use `variant="destructive"` for destructive actions.
@@ -79,9 +84,8 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 | Use case | Public exports |
 | --- | --- |
 | Token-backed surface with platform glass fallback | `Surface` |
-| Progressive edge blur, scroll shadow or directional fade | `ProgressiveBlur`, `ScrollShadow`, `EdgeScrim` |
-| Backdrop blur and the Android target wrapping sampled content | `BlurBackdrop`, `BlurTargetView` |
-| System support plus effect API availability, live capability hook, or iOS reduce transparency preference | `supportsLiquidGlass`, `isLiquidGlassAvailable`, `useGlassCapabilities`, `useLiveReducedTransparency` |
+| Progressive edge blur or scroll shadow | `ProgressiveBlur`, `useProgressiveBlurRescan`, `ScrollShadow` |
+| System Liquid Glass availability check | `supportsLiquidGlass` |
 | Toolbar edge protection or keyboard-aware conversation edges | `EdgeGuard`, `TranscriptEdges` |
 
 ## Layout
@@ -90,11 +94,10 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 
 | Use case | Public exports |
 | --- | --- |
-| Stack, wrap or adapt columns to available width and text size | `ContentStack`, `Inline`, `AdaptiveGrid` |
-| Page gutters, card padding and numeric spacing for a native host | `PageContainer`, `CardContainer`, `layoutSpacing` |
-| Centered column or measuring an existing container | `ReadingFrame`, `CONTENT_WIDTH_CLASSES`, `layoutWidths`, `useLayoutWidth` |
+| Stack or wrap children in a row or column | `ContentStack`, `Inline` |
+| Page gutters and card padding | `PageContainer`, `CardContainer` |
+| Centered reading column or measuring an existing container | `ReadingFrame`, `useLayoutWidth` |
 | Scrolling page, keyboard-aware form or persistent actions | `ScrollPage`, `KeyboardForm`, `PageFooter`, `SelectionFooter` |
-| Keyboard space in flow or lift for a moving dock | `KeyboardSpacer`, `computeKeyboardLift` |
 | Stable space for loading, error and empty states | `StateRegion` |
 | Protect the transcript and composer from headers and the keyboard | `ConversationFrame`, `useTranscriptInsets`, `useComposerPresentation` |
 | Keep mounted content out of touch and accessibility, or constrain side insets | `ScreenCover`, `OverlayLayer`, `SideSafeFrame` |
@@ -102,7 +105,7 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 | Share navigation appearance, unified route transitions, screen orientation, and header insets with native routes | `routeOptions`, `useStackAppearance`, `useScreenOrientation`, `IosTabDeck`, `useHeaderInset` |
 
 Give the owning layout the safe area once. Use `PageContainer`'s `maxWidth` for a column that
-fills narrower screens. Use a class map when an existing view already owns alignment.
+fills narrower screens.
 
 ## Motion
 
@@ -110,14 +113,12 @@ fills narrower screens. Use a class map when an existing view already owns align
 
 | Use case | Public exports |
 | --- | --- |
-| Pair a timing curve and duration or settle with physics | `easing`, `duration`, `spring` |
-| Entrances, exits and row reflow respecting Reduce Motion | `fadeEnter`, `fadeFastEnter`, `fadeExit`, `rowLayoutTransition` |
-| Gesture momentum, press feedback, glass transitions and continuous activity | `gestureMotion`, `pressMotion`, `glassMotion`, `ambientMotion` |
-| Mount or unmount content, swap by key, or reveal in place | `Presence`, `MorphSlot`, `AnchoredDrawer` |
-| Directional digits, drag confirmation or theme transitions | `RollingNumber`, `SlideToConfirm`, `useThemeTransition` |
+| Swap content in place by key | `MorphSlot` |
+| Selection progress or theme transitions | `useSelectionProgress`, `useThemeTransition` |
 
-Follow the [motion contract](../../DESIGN.md#motion). Pass [shared presets](../../packages/ui/src/motion/presets.ts)
-directly to `entering`, `exiting` or `layout`. Chaining modifiers mutates the shared builder.
+Follow the [motion contract](../../DESIGN.md#motion). Low-level Reanimated tokens, presets, and
+layout transitions live inside `packages/ui/src/motion/` for CherryUI internals; product code
+composes semantic CherryUI motion components and hooks.
 
 ## Motion Preferences
 
@@ -147,7 +148,7 @@ rotor motors automatically; see [Hardware-Tiered Interaction Haptics System](./h
 | Use case | Public exports |
 | --- | --- |
 | Restore stored settings on startup or after a failed write | `applyTheme`, `applyThemeMode`, `applyFontSizeStep` |
-| Live scheme, a snapshot outside React, or native color input | `useProductColorScheme`, `getProductColorScheme`, `useThemeColor` |
+| Live scheme or snapshot outside React | `useProductColorScheme`, `getProductColorScheme` |
 | Reset scroll on a new query or sort order, excluding the page cursor | `useResetScrollOnChange` |
 | Read the latest committed callback from a stable native handler | `useCommittedCallback` |
 | Cancel pending layout work on unmount | `useNextFrame`, `useAfterNextFrame` |
@@ -156,14 +157,25 @@ rotor motors automatically; see [Hardware-Tiered Interaction Haptics System](./h
 
 ## Enforcement
 
+The generative UI renderer and its chat media and message slots use the CherryUI card components.
+`pnpm ui:check-boundaries` rejects native, layout, icon and lower-level component imports, JSX
+spreads, presentation attributes and nested style keys in those adapters. Forward validated model
+choices unchanged. CherryUI owns their defaults, including row layout, markers and button variants.
+The interactive program, shared schemas and text projections cannot render JSX or import UI components.
+
 - [Oxlint configuration](../../scripts/oxlint/cherryUiConfig.mts) defines the product and package
-  boundaries for presentation, imports and motion. Keep feature state, content, actions and
-  measured host constraints in the caller. CherryUI owns geometry and platform implementations.
+  boundaries for presentation (`cherry-ui/no-presentation-props`,
+  `cherry-ui/no-icon-presentation-props`), imports (including blocking `@cherrystudio/ui` root and
+  low-level layout/motion/material/util helpers in product code), and motion. Keep feature state,
+  content, actions and measured host constraints in the caller. CherryUI owns geometry and platform
+  implementations.
 - Use [spacing and radius scales](../../DESIGN.md#shape-and-spacing) for fixed lengths. Percentage
   and viewport bounds can use brackets. Numeric radii allow square (`0`) and pill (`9999`) ends.
   Resolve native styles from classes when a host needs numbers.
 - Use CherryUI for image display. [Preview storage](../../src/backend/services/file/preview/index.ts)
   uses Expo's `Image.loadAsync` for bounded decoding. Canvas loaders can use `useImage` and `ImageRef`.
 - [`pnpm ui:check-boundaries`](../../packages/ui/src/scripts/check-platform-boundaries.ts) checks
-  platform adapters, package import paths, entry links and the exports recommended in each table.
-  Add a row when the choice needs guidance.
+  platform adapters, package import paths, `global.css` `@source` isolation (no scanning `src/`),
+  duplicate or unused public barrel exports, shrink-only public `*Props` presentation-prop
+  boundaries, entry links and the exports recommended in each table. Add a row when the choice needs
+  guidance.

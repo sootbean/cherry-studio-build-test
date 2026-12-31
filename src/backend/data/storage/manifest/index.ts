@@ -49,6 +49,13 @@ const CACHE_TEMP_UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 
 /** Single source of truth for generated top-level entries directly inside `Paths.cache`. */
 export const CACHE_ROOT_TEMP_RESOURCES = {
+  workspaceHotspots: {
+    kind: 'file',
+    clearPattern: /^workspace-jit-v1-[a-f0-9]{64}$/,
+    profileResetPattern: /^workspace-jit-v1-[a-f0-9]{64}$/,
+    leases: [],
+    resetOnProfileChange: true,
+  },
   conversationImport: {
     kind: 'directory',
     clearPattern: /^(?:deepseek|conversation)-import-[\da-f-]+$/i,
@@ -315,6 +322,14 @@ export const CACHE_STORAGE_RESOURCES = {
     restoreReset: 'generic',
     clear: { kind: 'allowlisted', leases: [] },
   },
+  skillMarketplace: {
+    kind: 'cache',
+    name: 'skill-marketplace',
+    category: null,
+    resetOnProfileChange: true,
+    restoreReset: 'generic',
+    clear: { kind: 'allowlisted', leases: [] },
+  },
 
   // Staging & scratch guarded by dedicated leases
   backups: {
@@ -430,8 +445,8 @@ export const STORAGE_GENERATION_CACHE_DIRECTORIES: readonly string[] = cacheEntr
   (resource) => (resource.restoreReset === 'generic' ? [resource.name] : []),
 );
 
-export const PROFILE_RESET_CACHE_DIRECTORIES: readonly string[] = cacheEntries.flatMap(
-  (resource) => (resource.resetOnProfileChange ? [resource.name] : []),
+export const PROFILE_RESET_CACHE_DIRECTORIES: readonly string[] = cacheEntries.flatMap((resource) =>
+  resource.resetOnProfileChange ? [resource.name] : [],
 );
 
 export const ALLOWLISTED_TEMP_CACHE_SPECS: readonly AllowlistedTempCacheSpec[] =

@@ -1,9 +1,9 @@
+import { ScrollInteractionBoundary } from '@ui/components/scroll-interaction/scroll-interaction-boundary';
+import { Section } from '@ui/components/section';
 import { type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ScrollInteractionBoundary } from '../../scroll-interaction/scroll-interaction-boundary';
-import { Section } from '../../section';
 import { Sortable } from '../index';
 
 type PanHandlers = {
@@ -25,14 +25,14 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => 'MockChevronDownIc
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => 'MockChevronRightIcon');
 jest.mock('@cherrystudio/app-icons/icons/lock', () => 'MockLockIcon');
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: {
     light: () => mockLightHaptic(),
     selection: (...args: unknown[]) => mockSelectionHaptic(...args),
   },
 }));
 
-jest.mock('../../menu/menu-content', () => {
+jest.mock('@ui/components/menu/menu-content', () => {
   const React = jest.requireActual('react');
   const { View: RNView } = jest.requireActual('react-native');
   return {
@@ -410,6 +410,31 @@ describe('Sortable', () => {
 
     expect(onReorder).not.toHaveBeenCalled();
     expect(renderer!.root.findAllByProps({ testID: 'menu-content' })).toHaveLength(0);
+  });
+
+  it('allows the first long press after a cancelled drag even when onTouchesDown precedes onTouchStart', async () => {
+    renderList({});
+
+    const firstGesture = panGesturesByOrder[0];
+    const scrollSurface = renderer!.root.findByProps({ testID: 'scroll-surface' });
+
+    act(() => {
+      scrollSurface.props.onTouchStart({ nativeEvent: { touches: [{}] } });
+      scrollSurface.props.onTouchCancel({ nativeEvent: { touches: [] } });
+      scrollSurface.props.onScrollBeginDrag({});
+    });
+
+    // Native ACTION_CANCEL drops onScrollEndDrag; on the next single-pointer gesture,
+    // RNGH onTouchesDown may arrive before RN onTouchStart and must not fail the gesture.
+    act(() => {
+      firstGesture.onTouchesDown?.({ numberOfTouches: 1 }, { fail: mockFail });
+      scrollSurface.props.onTouchStart({ nativeEvent: { touches: [{}] } });
+      firstGesture.onStart?.();
+    });
+    await flushMicrotasks();
+
+    expect(mockFail).not.toHaveBeenCalled();
+    expect(renderer!.root.findByProps({ testID: 'sortable-root-overlay' })).toBeDefined();
   });
 
   it('exposes accessibility reorder and menu actions without requiring long press', () => {

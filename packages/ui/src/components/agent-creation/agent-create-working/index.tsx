@@ -1,4 +1,10 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { CONTENT_WIDTH_CLASSES } from '@ui/layout/content-width';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { fadeFastEnter, rowLayoutTransition } from '@ui/motion/presets';
+import { ambientMotion, easing } from '@ui/motion/tokens';
 import { type ReactNode, useEffect } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, {
@@ -9,11 +15,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { CONTENT_WIDTH_CLASSES } from '../../../layout';
-import { ambientMotion, easing, fadeFastEnter, rowLayoutTransition } from '../../../motion';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 import { AgentCreationHero } from '../agent-creation-hero';
 
 const spinnerTiming = { duration: ambientMotion.pulseDuration, easing: easing.linear };
@@ -167,7 +168,7 @@ export function AgentCreateWorking({
   return (
     <ScrollView
       alwaysBounceVertical={false}
-      contentContainerClassName="grow justify-center px-4 py-8"
+      contentContainerClassName="px-4 py-8"
       showsVerticalScrollIndicator={false}
       testID="agent-create-working-view"
     >

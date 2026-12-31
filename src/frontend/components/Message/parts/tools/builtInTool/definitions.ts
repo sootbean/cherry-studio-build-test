@@ -15,6 +15,22 @@ export type BuiltInToolIconName =
   | 'web';
 
 export const builtInToolIconNames = {
+  history_search: 'fileText',
+  history_read: 'fileText',
+  session_list: 'fileText',
+  session_rename: 'fileEdit',
+  session_set_model: 'fileEdit',
+  session_trash: 'fileEdit',
+  session_restore: 'fileEdit',
+  model_list: 'fileText',
+  provider_list: 'fileText',
+  settings_get: 'fileText',
+  settings_update: 'fileEdit',
+  usage_summary: 'fileText',
+  workspace_get: 'fileText',
+  workspace_set: 'fileEdit',
+  service_connect: 'fileEdit',
+  diagnose_issue: 'web',
   ssh_list_connections: 'fileText',
   ssh_execute: 'code',
   ssh_list_files: 'fileText',
@@ -41,6 +57,7 @@ export const builtInToolIconNames = {
   create_workspace_folder: 'fileEdit',
   library_search_files: 'fileText',
   library_read_file: 'fileText',
+  library_authorize_file: 'fileText',
   library_list_folders: 'fileText',
   library_create_folder: 'fileEdit',
   library_move_item: 'fileEdit',
@@ -88,6 +105,19 @@ export const builtInToolIconNames = {
   edit_file: 'fileEdit',
   read_file: 'fileText',
   search_file_content: 'fileText',
+  scan_text: 'fileText',
+  read_archive: 'fileText',
+  extract_archive: 'fileText',
+  query_data: 'fileText',
+  diff_files: 'fileText',
+  compare_documents: 'fileText',
+  compare_workbooks: 'fileText',
+  file_history: 'fileText',
+  restore_version: 'fileText',
+  process_pdf: 'fileText',
+  read_pdf_page: 'fileText',
+  process_image: 'fileText',
+  process_media: 'fileText',
   write_file: 'fileText',
   mini_app_pack: 'code',
   mini_app_read: 'fileText',
@@ -99,14 +129,15 @@ export const builtInToolIconNames = {
   generate_image: 'image',
   web_search: 'web',
   run_js: 'code',
+  run_workspace: 'code',
   codemode: 'code',
   web_fetch: 'web',
   http_request: 'web',
 } as const satisfies Record<BuiltInToolTitleName, BuiltInToolIconName>;
 
 export type BuiltInToolRendererKind =
-  | 'browser'
   | 'agentMutation'
+  | 'browser'
   | 'editFile'
   | 'generateImage'
   | 'generic'
@@ -120,6 +151,7 @@ export type BuiltInToolRendererKind =
   | 'writeFile';
 
 export type BuiltInToolPlacementRule =
+  | 'browserReceipt'
   | 'process'
   | 'body'
   | 'bodyOnOutput'
@@ -148,9 +180,9 @@ const BUILT_IN_TOOL_SPECIAL_PRESENTATIONS: Partial<
   run_js: { renderer: 'runJs' },
   codemode: { renderer: 'runJs' },
   run_office_script: { renderer: 'runJs' },
-  browser_open: { renderer: 'browser' },
-  browser_use: { renderer: 'browser' },
-  browser_capture: { renderer: 'browser' },
+  browser_open: { renderer: 'browser', placement: 'browserReceipt' },
+  browser_use: { renderer: 'browser', placement: 'browserReceipt' },
+  browser_capture: { renderer: 'browser', placement: 'browserReceipt' },
   ssh_execute: { renderer: 'sshExecute' },
   generate_image: { renderer: 'generateImage', placement: 'bodyWhileGenerating' },
   ask_user_question: { renderer: 'userQuestion', placement: 'body' },

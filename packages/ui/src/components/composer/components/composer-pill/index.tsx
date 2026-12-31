@@ -1,10 +1,9 @@
+import { useTactilePress } from '@ui/components/button/use-tactile-press';
+import type { ComposerPillProps } from '@ui/components/composer/composer.types';
+import { actionHitSlop, pillStyle } from '@ui/components/composer/utils/composer-layout';
+import { pressMotion } from '@ui/motion/tokens';
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-
-import { pressMotion } from '../../../../motion';
-import { useTactilePress } from '../../../button/use-tactile-press';
-import type { ComposerPillProps } from '../../composer.types';
-import { actionHitSlop, pillStyle } from '../../utils/composer-layout';
 
 /**
  * `Composer.Action`'s wide sibling: the same height and material, but sized to a
@@ -14,11 +13,9 @@ import { actionHitSlop, pillStyle } from '../../utils/composer-layout';
 export function ComposerPill({
   accessibilityLabel,
   children,
-  className,
   disabled = false,
   icon,
   onPress,
-  style,
   testID,
 }: ComposerPillProps) {
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
@@ -40,15 +37,10 @@ export function ComposerPill({
       onPress={onPress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
-      style={style}
       testID={testID}
     >
       <Animated.View style={animatedStyle}>
-        <View
-          className={className ? `rounded-full ${className}` : 'rounded-full bg-secondary'}
-          collapsable={false}
-          style={pillStyle}
-        >
+        <View className="rounded-full bg-secondary" collapsable={false} style={pillStyle}>
           {icon ? <View className="shrink-0">{icon}</View> : null}
           {children}
         </View>

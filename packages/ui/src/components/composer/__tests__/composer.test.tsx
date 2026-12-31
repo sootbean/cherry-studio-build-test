@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { findPressTarget } from '@ui/components/__tests__/_press-target';
+import { duration, easing, pressMotion, spring } from '@ui/motion/tokens';
+import { LiquidBackdropScope } from '@ui/utils/liquid-backdrop-context';
 import { TextInputWrapper } from 'expo-paste-input';
 import { createRef, Profiler, use, useLayoutEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -9,15 +12,13 @@ import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import { duration, easing, pressMotion, spring } from '../../../motion';
-import { LiquidBackdropScope } from '../../../utils/liquid-backdrop-context';
-import { findPressTarget } from '../../__tests__/_press-target';
 import { Composer } from '../components/composer';
 import { RecordingControl } from '../components/recording-control';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
 import { ComposerMorphContext } from '../hooks/use-composer-context';
+import { surfaceRadius } from '../utils/composer-layout';
 
-jest.mock('../../background-press/background-press-adapter', () => ({
+jest.mock('@ui/components/background-press/background-press-adapter', () => ({
   BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('NativeBackgroundPress', props, children),
 }));
@@ -57,11 +58,11 @@ jest.mock('uniwind', () => ({
   ),
 }));
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 
-jest.mock('../../../transparency-preferences', () => ({
+jest.mock('@ui/transparency-preferences', () => ({
   useLiveReducedTransparency: () => false,
 }));
 
@@ -75,6 +76,7 @@ jest.mock('react-native-reanimated', () => {
     ...jest.requireActual('react-native-reanimated/src/interpolation'),
     Easing: jest.requireActual('react-native').Easing,
     ReduceMotion: { Never: 'never', System: 'system' },
+    useAnimatedRef: () => null,
     useAnimatedReaction: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
     useDerivedValue: (read: () => unknown) => ({ get: read }),
@@ -1046,12 +1048,12 @@ describe('Composer', () => {
   });
 
   test.each([
-    { gpu: false, view: true, shadow: 'android:shadow-sm' },
-    { gpu: true, view: false, shadow: 'android:shadow-sm' },
-    { gpu: true, view: true, shadow: undefined },
+    { gpu: false, view: true },
+    { gpu: true, view: false },
+    { gpu: true, view: true },
   ])(
-    'matches the Android shadow to the scoped surface (GPU $gpu, view $view)',
-    ({ gpu, view, shadow }) => {
+    'uses a subtle Android shadow layer without a dark glass outline (GPU $gpu, view $view)',
+    ({ gpu, view }) => {
       jest.replaceProperty(Platform, 'OS', 'android');
       mockAndroidGpu = gpu;
       mockAndroidGlassView = view;
@@ -1064,19 +1066,38 @@ describe('Composer', () => {
           </LiquidBackdropScope>,
         );
       });
-      const shell = renderer!.root.find(
-        (node) => node.type === View && node.props.pointerEvents === 'auto',
+      const shadowLayer = renderer!.root.find(
+        (node) =>
+          node.type === View &&
+          node.props.className ===
+            'shadow-sm shadow-constant-black/8 dark:shadow-constant-black/35',
       );
-      expect(shell.props.className).toBe(shadow);
+      expect(shadowLayer.props.pointerEvents).toBe('none');
+      expect(StyleSheet.flatten(shadowLayer.props.style)).toMatchObject({
+        borderRadius: surfaceRadius,
+        opacity: 1,
+      });
+      const outlines = renderer!.root.findAll(
+        (node) => node.type === View && node.props.className === 'border-border-selected',
+      );
+      expect(outlines).toHaveLength(0);
     },
   );
 
   it('clips and shifts Android Composer surface and content while Composer.Editor holds an active morph', () => {
     const originalOS = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    const observedMorph: { current: React.ContextType<typeof ComposerMorphContext> } = {
+      current: null,
+    };
+    function MorphObserver() {
+      observedMorph.current = use(ComposerMorphContext);
+      return null;
+    }
     try {
       const renderAndroidEditor = (active: boolean) => (
         <Composer onChangeText={jest.fn()} onSend={jest.fn()} testID="composer" value="">
+          <MorphObserver />
           <Composer.Editor
             active={active}
             expandLabel="Expand"
@@ -1092,16 +1113,34 @@ describe('Composer', () => {
 
       const surfaceShell = () =>
         tree.root.find((node) => node.type === View && node.props.pointerEvents === 'auto');
-      // At rest, Android fallback shadow stays unclipped (no overflow: hidden).
-      expect(surfaceShell().props.className).toBe('android:shadow-sm');
+      const shadowLayer = () =>
+        tree.root.find(
+          (node) =>
+            node.type === View &&
+            node.props.className ===
+              'shadow-sm shadow-constant-black/8 dark:shadow-constant-black/35',
+        );
+      // At rest, Android surface stays unclipped while the subtle shadow layer stays visible.
       expect(StyleSheet.flatten(surfaceShell().props.style).overflow).toBeUndefined();
+      expect(StyleSheet.flatten(shadowLayer().props.style).opacity).toBe(1);
+      expect(observedMorph.current?.isMorphHeldSignal.get()).toBe(false);
 
-      // Entering active editing holds the morph clip on Android without remounting SurfaceFrame.
+      // Entering active editing holds the morph clip on Android without remounting SurfaceFrame;
+      // while morphShift > 0 the shadow fades out so the taller frame never casts a floating halo,
+      // then returns once the morph settles (morphShift === 0).
       act(() => {
         tree.update(renderAndroidEditor(true));
       });
-      expect(surfaceShell().props.className).toBeUndefined();
       expect(StyleSheet.flatten(surfaceShell().props.style).overflow).toBe('hidden');
+      expect(observedMorph.current?.isMorphHeldSignal.get()).toBe(true);
+      expect(observedMorph.current?.morphShift.get()).toBe(42);
+      expect(StyleSheet.flatten(shadowLayer().props.style).opacity).toBe(0);
+
+      observedMorph.current?.morphShift.set(0);
+      act(() => {
+        tree.update(renderAndroidEditor(true));
+      });
+      expect(StyleSheet.flatten(shadowLayer().props.style).opacity).toBe(1);
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
     }

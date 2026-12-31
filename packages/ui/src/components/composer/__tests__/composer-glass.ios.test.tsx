@@ -5,12 +5,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Composer } from '../components/composer';
 import { surfaceRadius } from '../utils/composer-layout';
 
-jest.mock('../../background-press/background-press-adapter', () => ({
+jest.mock('@ui/components/background-press/background-press-adapter', () => ({
   BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('NativeBackgroundPress', props, children),
 }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
-jest.mock('../../button/use-button-reduced-motion', () => ({
+jest.mock('@ui/components/button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => false,
 }));
 jest.mock('uniwind', () => ({
@@ -88,7 +88,9 @@ describe('Composer Liquid Glass (iOS 26+)', () => {
     expect(glassViews[0].props.isInteractive).toBeUndefined();
 
     const shadow = renderer!.root.find(
-      (node) => node.type === View && node.props.className === 'ios:shadow-field android:shadow-sm',
+      (node) =>
+        node.type === View &&
+        node.props.className === 'shadow-sm shadow-constant-black/8 dark:shadow-constant-black/35',
     );
     expect(shadow.findByType('GlassView' as never)).toBe(glassViews[0]);
     expect(StyleSheet.flatten(shadow.props.style)).toMatchObject({

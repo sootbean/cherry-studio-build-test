@@ -1,3 +1,5 @@
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { ViewInstance } from 'react-native';
 import {
@@ -7,8 +9,6 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 
-import { duration, easing } from '../../motion';
-import { useLiveReducedMotion } from '../../motion-preferences';
 import type { DockRect } from './types';
 
 const navChromeTimingConfig = {
@@ -46,7 +46,10 @@ export function useMeasureNavBounds(
   return measureBounds;
 }
 
-export function useDockVisibility(visible: boolean, axis: 'horizontal' | 'vertical') {
+export function useDockVisibility(
+  visible: boolean,
+  axis: 'horizontal' | 'vertical' | 'vertical-left',
+) {
   const reducedMotion = useLiveReducedMotion();
   const dockVisibility = useSharedValue(visible ? 1 : 0);
   const didMountVisibilityRef = useRef(false);
@@ -69,7 +72,10 @@ export function useDockVisibility(visible: boolean, axis: 'horizontal' | 'vertic
     const offset = (1 - progress) * 20;
     return {
       opacity: progress,
-      transform: axis === 'horizontal' ? [{ translateY: offset }] : [{ translateX: offset }],
+      transform:
+        axis === 'horizontal'
+          ? [{ translateY: offset }]
+          : [{ translateX: axis === 'vertical-left' ? -offset : offset }],
     };
   });
 }

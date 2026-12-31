@@ -184,9 +184,78 @@ function frontendCapabilityVisitors(context) {
       memberPathTracker(context, reportWrite).followValue(node, ['reconcile']);
     }
   }
+  const isRouteOrFeature = file.startsWith('src/app/') || file.startsWith('src/frontend/features/');
+  const composerEditingHooks = [
+    'useComposerPresentationState',
+    'useOptionalComposerPresentationState',
+  ];
+  const reportComposerEditingState = (node) =>
+    report(
+      node,
+      'Keep composer editing-state subscriptions inside shared composer components (src/frontend/components/Composer); read a stable signal or isolate updates in a leaf component.',
+    );
+  const reportKeyboardController = (node) =>
+    report(
+      node,
+      'Use CherryUI keyboard layout primitives (KeyboardForm, KeyboardSpacer, ConversationFrame) instead of importing keyboard animation or layout APIs directly; only KeyboardController and KeyboardEvents are permitted in app code.',
+    );
   const modules = createModuleLoadVisitors((node, source) => {
+    const isTypeOnlyLoad =
+      node.type === 'TSImportType' || node.importKind === 'type' || node.exportKind === 'type';
     if (source === 'expo-clipboard' && file !== 'src/frontend/hooks/useClipboard.ts') {
       report(node, 'Use useClipboard for writes and readClipboard for reads.');
+    }
+    if (!isTypeOnlyLoad) {
+      if (source.startsWith('react-native-keyboard-controller/')) {
+        reportKeyboardController(node);
+      } else if (source === 'react-native-keyboard-controller') {
+        if (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration') {
+          for (const specifier of node.specifiers ?? []) {
+            if (specifier.importKind === 'type' || specifier.exportKind === 'type') continue;
+            const importedName = (specifier.imported ?? specifier.local)?.name;
+            const isAllowedNamed =
+              (specifier.type === 'ImportSpecifier' || specifier.type === 'ExportSpecifier') &&
+              (importedName === 'KeyboardController' || importedName === 'KeyboardEvents');
+            if (!isAllowedNamed) reportKeyboardController(specifier);
+          }
+        } else {
+          reportKeyboardController(node);
+        }
+      }
+
+      if (
+        isRouteOrFeature &&
+        (source === '@/frontend/components/Composer' ||
+          source.startsWith('@/frontend/components/Composer/') ||
+          /(?:^|\/)Composer(?:\/|$)/.test(source))
+      ) {
+        if (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration') {
+          for (const specifier of node.specifiers ?? []) {
+            if (specifier.importKind === 'type' || specifier.exportKind === 'type') continue;
+            if (specifier.type === 'ImportNamespaceSpecifier') {
+              for (const hook of composerEditingHooks) {
+                memberPathTracker(context, reportComposerEditingState).followBinding(
+                  specifier.local,
+                  [hook],
+                );
+              }
+            } else {
+              const importedName = (specifier.imported ?? specifier.local)?.name;
+              if (composerEditingHooks.includes(importedName)) {
+                reportComposerEditingState(specifier);
+              }
+            }
+          }
+        } else if (node.type === 'TSImportEqualsDeclaration') {
+          for (const hook of composerEditingHooks) {
+            memberPathTracker(context, reportComposerEditingState).followBinding(node.id, [hook]);
+          }
+        } else if (node.type === 'CallExpression' || node.type === 'ImportExpression') {
+          for (const hook of composerEditingHooks) {
+            memberPathTracker(context, reportComposerEditingState).followValue(node, [hook]);
+          }
+        }
+      }
     }
     for (const specifier of node.specifiers ?? []) {
       const name = (specifier.imported ?? specifier.local)?.name;
@@ -890,7 +959,7 @@ module.exports = {
         const relative = toPosix(path.relative(basePath, context.filename));
         const resolve = fileResolver(context.filename, basePath, resolveRoot);
         return createModuleLoadVisitors((node, specifier) => {
-          if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(specifier)) return;
+          if (!/^(?:\.{1,2}(?:\/|$)|@(?:ui)?\/)/.test(specifier)) return;
           const match = resolve(specifier);
           if (!match || !/^index\.tsx?$/.test(path.basename(match.resolvedPath))) return;
           const target = resolveRelativeToRoot(match.resolvedPath, basePath, resolveRoot);
@@ -959,7 +1028,10 @@ module.exports = {
             return;
           }
           if (assetsOnly) {
-            const isLocal = specifier.startsWith('.') || specifier.startsWith('@/');
+            const isLocal =
+              specifier.startsWith('.') ||
+              specifier.startsWith('@/') ||
+              specifier.startsWith('@ui/');
             if (!isLocal || !STATIC_ASSET_EXT_RE.test(specifier)) return;
           }
           const match = resolveWithRoot(specifier);
@@ -1027,6 +1099,7 @@ module.exports = {
             specifier.startsWith('.') ||
             specifier.startsWith('@/') ||
             specifier.startsWith('@shared/') ||
+            specifier.startsWith('@ui/') ||
             specifier === '@logger' ||
             specifier.startsWith('@cherrystudio/');
           if (!isPathLike) return undefined;

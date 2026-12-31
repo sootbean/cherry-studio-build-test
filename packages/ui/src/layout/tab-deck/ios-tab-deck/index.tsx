@@ -1,3 +1,7 @@
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import {
   type ReactNode,
   useCallback,
@@ -11,8 +15,6 @@ import { I18nManager, StyleSheet, useWindowDimensions } from 'react-native';
 import { cancelAnimation, useSharedValue } from 'react-native-reanimated';
 import { ScreenContainer } from 'react-native-screens';
 
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { useThemeColor } from '../../../utils/use-theme-color';
 import { IosTabEdgeBackSurface } from '../ios-tab-edge-back-surface';
 import {
   type ActiveTransition,
@@ -65,6 +67,7 @@ export function IosTabDeck({
   const { width: windowWidth } = useWindowDimensions();
   const safeWidth = Math.max(1, windowWidth);
   const reducedMotion = useLiveReducedMotion({ pendingValue: 'native' });
+  const usesNativeLiquidGlass = useNativeLiquidGlass();
 
   const isRTL = I18nManager.isRTL;
   const rtlSign = isRTL ? -1 : 1;
@@ -120,25 +123,24 @@ export function IosTabDeck({
       deckState.edgeCommitted?.fromKey === prevKey && deckState.edgeCommitted?.toKey === focusedKey;
     const fromIndex = routes.findIndex((route) => route.key === prevKey);
     const toIndex = routes.findIndex((route) => route.key === focusedKey);
-    const isInstantDetach = transitionMode === 'instant';
-    const shouldAnimate =
-      !skipReplay &&
-      !isInstantDetach &&
-      fromIndex >= 0 &&
-      toIndex >= 0 &&
-      !(reducedMotion && transitionMode === 'fade');
-
-    const resolvedMode: ActiveTransition['mode'] =
+    const mode =
       reducedMotion && (transitionMode === 'push' || transitionMode === 'pop')
         ? 'drill-fade'
-        : transitionMode === 'instant'
-          ? 'fade'
-          : transitionMode;
+        : transitionMode;
+    // UIKit can drop glass for the entire visit if a screen attaches under a fading ancestor.
+    // Snap only opacity transitions on glass. Keep slide and interactive back gestures intact.
+    const shouldAnimate =
+      !skipReplay &&
+      fromIndex >= 0 &&
+      toIndex >= 0 &&
+      mode !== 'instant' &&
+      !(reducedMotion && mode === 'fade') &&
+      !(usesNativeLiquidGlass && (mode === 'fade' || mode === 'drill-fade'));
 
     activeTransition = shouldAnimate
       ? {
           token: deckState.nextToken,
-          mode: resolvedMode,
+          mode,
           fromKey: prevKey,
           toKey: focusedKey,
           enteringOnTop: toIndex > fromIndex,
@@ -191,7 +193,9 @@ export function IosTabDeck({
     );
   }, []);
 
-  const commitEdgeBack = useCallback(
+  // The recognizer outlives individual route descriptors. Resolve onCommit from
+  // the latest committed deck only after checking the gesture's original epoch.
+  const commitEdgeBack = useCommittedCallback(
     (expectedEpoch: number, expectedRevealKey: string | null) => {
       const current = latestFocusRef.current;
       if (current.epoch !== expectedEpoch || current.revealRouteKey !== expectedRevealKey) {
@@ -211,7 +215,6 @@ export function IosTabDeck({
         }));
       }
     },
-    [onCommit],
   );
 
   const handleTransitionEnd = useCallback((token: number) => {
@@ -254,6 +257,7 @@ export function IosTabDeck({
               activityState={isFocused ? 2 : isRevealed || isExiting ? 1 : 0}
               baseScreenStyle={baseScreenStyle}
               dragOffset={dragOffset}
+              hasNativeGlass={usesNativeLiquidGlass}
               isDraggingEdge={isDraggingEdge}
               isEdgeForeground={isFocused && effectiveEdgeEnabled}
               isEdgeUnderlay={isRevealed}

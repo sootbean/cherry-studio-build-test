@@ -551,6 +551,7 @@ type RuntimeTool = {
   outputSchema?: RuntimeJsonValue
   approval: 'auto' | 'ask' | 'deny'
   failureGroup?: string
+  connectionTarget?: (input: RuntimeJsonValue) => RuntimeTool | undefined
   execute(call: RuntimeToolCall): Promise<RuntimeToolResult>
 }
 ```
@@ -600,7 +601,9 @@ enter these envelopes.
 Application callbacks may return a trusted outer `failure` alongside their model-facing `value`.
 The Runtime marks that call as `error` and passes an error tool result to the model. `scope: 'call'`
 leaves the tool available for corrected input. `scope: 'tool'` stops further calls to that tool in
-this execution. Tools with the same optional `failureGroup` stop together. Web routes use
+this execution. A workspace call can resolve one app connection through `connectionTarget`.
+Admission enforces that tool's workflow and failure group within the normal workspace approval.
+Tools with the same optional `failureGroup` stop together. Web routes use
 `web:<family>` for known direct endpoints and `web:local` for device-side page reads. The `web`
 group overlaps all web routes for unknown endpoints, global failures, and older records. The Runtime
 removes stopped tools while other tools remain available and does not invoke their callbacks again.
@@ -781,6 +784,7 @@ type RuntimeError = {
     modelId?: string
     finishReason?: string
     responseBody?: string
+    providerError?: { code?: string; type?: string; param?: string }
   }
 }
 ```
@@ -807,7 +811,10 @@ cross the Runtime boundary. Request bodies, URLs, headers, and stacks are never 
 
 Supported Pi Provider adapters attach a terminal diagnostic at the SDK catch boundary before the
 assistant error reaches the Runtime. That diagnostic preserves only the original error identity,
-HTTP status, bounded response body, and explicit retryability. The Runtime ignores diagnostics from
+HTTP status, bounded response body, and explicit retryability. When a wrapper would hide a provider
+code, type, or parameter, the adapter keeps these allowlisted fields separately in `providerError`.
+Supplementary facts from wrapped errors inform the terminal projection only. They do not change
+the status, code or retry flag used to route an attempt. The Runtime ignores diagnostics from
 recovered transport attempts, then redacts and projects the terminal diagnostic into `RuntimeError`.
 This keeps the original terminal failure distinct from an earlier WebSocket or stream fallback.
 

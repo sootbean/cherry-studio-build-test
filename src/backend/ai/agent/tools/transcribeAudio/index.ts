@@ -1,6 +1,11 @@
 import * as z from 'zod';
 
-import { VoiceError, type VoiceEngineId, type VoiceModule } from '@/shared/contracts/voice';
+import {
+  voiceProvider,
+  VoiceError,
+  type VoiceEngineId,
+  type VoiceModule,
+} from '@/shared/contracts/voice';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
@@ -8,6 +13,12 @@ import { toRuntimeInputSchema } from '../runtimeToolSchema';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const inputSchema = z.strictObject({
+  subtitles: z
+    .boolean()
+    .optional()
+    .describe(
+      'Save draft SRT captions with 30-second recognition windows instead of plain text. Times are approximate.',
+    ),
   file_entry_id: FileEntryIdSchema.optional().describe(
     'Managed audio file id from an attachment or workspace.',
   ),
@@ -24,10 +35,10 @@ export function createTranscribeAudioTool(
   access: Pick<WorkspaceFileAccess, 'resolveRead' | 'folderId'>,
   engine: VoiceEngineId,
 ): RuntimeTool {
-  const processing =
-    engine === 'deepseek'
-      ? 'Audio windows are sent to DeepSeek for cloud transcription.'
-      : 'The selected on-device engine transcribes the audio locally.';
+  const provider = voiceProvider(engine);
+  const processing = provider
+    ? `Audio windows are sent to ${provider.name} for cloud transcription.`
+    : 'The selected on-device engine transcribes the audio locally.';
   return {
     ref: { source: 'builtin', capabilityId: 'transcribe_audio' },
     providerName: 'transcribe_audio',
@@ -49,7 +60,12 @@ export function createTranscribeAudioTool(
       try {
         const { entry, durationSeconds } = await voice.transcribeAudio(
           { fileEntryId, folderId: access.folderId },
-          { signal, key: toolCallId, expectedEngine: engine },
+          {
+            signal,
+            key: toolCallId,
+            expectedEngine: engine,
+            ...(parsed.data.subtitles ? { subtitles: true } : {}),
+          },
         );
         return {
           value: {

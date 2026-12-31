@@ -209,11 +209,9 @@ it('preserves the complete search window, paginates in both directions, and perm
   const row = (id: string) => test.window(id).initial.items[0];
   const older = 'older' as HistoryCursor;
   const newer = 'newer' as HistoryCursor;
-  const read = jest.fn(
-    async (cursor: HistoryCursor): Promise<HistoryPage> => ({
-      items: (cursor === older ? ['1', '2'] : ['9', '10']).map(row),
-    }),
-  );
+  const read = jest.fn(async (cursor: HistoryCursor): Promise<HistoryPage> => ({
+    items: (cursor === older ? ['1', '2'] : ['9', '10']).map(row),
+  }));
   const middle = {
     ...test.window('4'),
     initial: { items: ['3', '4', '5', '6', '7', '8'].map(row), older, newer },
@@ -632,4 +630,34 @@ it('keeps a stable messages array reference across unrelated re-renders to avoid
 
   await render(test.session, '1');
   expect(result.messages).toBe(firstMessages);
+});
+
+it('does not call peekLatest from a preview notification after the session retires', async () => {
+  const test = setup();
+  let onPreview: (() => void) | undefined;
+  const peekLatest = jest.fn(() => {
+    if (test.session.state.getSnapshot().freshness.state === 'retired') {
+      throw new ConversationReadError({ code: 'retired', retry: 'none' });
+    }
+    return undefined;
+  });
+  test.session.history.peekLatest = peekLatest;
+  test.session.history.subscribePreview = jest.fn((listener: () => void) => {
+    onPreview = listener;
+    return () => {
+      if (onPreview === listener) onPreview = undefined;
+    };
+  });
+
+  await render(test.session, '1');
+  expect(onPreview).toBeDefined();
+
+  // Retire the session and fire a queued preview update in the same tick before React re-renders.
+  expect(() => {
+    act(() => {
+      test.retire();
+      onPreview?.();
+    });
+  }).not.toThrow();
+  expect(result.error).toMatchObject({ failure: { code: 'retired' } });
 });

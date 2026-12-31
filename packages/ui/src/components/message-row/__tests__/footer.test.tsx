@@ -19,15 +19,15 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../../motion/presets', () => ({
+jest.mock('@ui/motion/presets', () => ({
   fadeFastEnter: undefined,
 }));
 
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
 }));
 
-jest.mock('../../button', () => {
+jest.mock('@ui/components/button', () => {
   const { createElement } = jest.requireActual('react');
   return {
     Button: ({ children, icon, ...props }: { children?: ReactNode; icon?: ReactNode }) =>
@@ -77,6 +77,19 @@ describe('MessageFooter and MessageFooter.Usage', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  test('a standalone disclaimer never reserves a second toolbar', () => {
+    const note = (phase: 'pending' | 'settled') => (
+      <MessageFooter id="answer" phase={phase} disclaimer="Check the answer" />
+    );
+    act(() => {
+      renderer = create(note('pending'));
+    });
+    expect(renderer!.toJSON()).toBeNull();
+    act(() => renderer!.update(note('settled')));
+    expect(renderer!.root.findAllByType(View)).toHaveLength(0);
+    expect(renderer!.root.findByType(Text).props.children).toBe('Check the answer');
   });
 
   function usageButton(): ReactTestInstance {

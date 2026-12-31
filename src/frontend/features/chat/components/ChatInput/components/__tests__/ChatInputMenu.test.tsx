@@ -1,3 +1,4 @@
+import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -25,7 +26,8 @@ const mockReplaceInput = jest.fn(async (present: () => void) => present());
 jest.mock('expo-router', () => ({
   useIsFocused: () => true,
   useLocalSearchParams: () => mockParams,
-  useRouter: () => ({ push: mockPush, setParams: mockSetParams }),
+  useNavigation: () => ({ setParams: mockSetParams }),
+  useRouter: () => ({ push: mockPush }),
 }));
 jest.mock('@/frontend/appShell/navigation/chat', () =>
   jest.requireActual('@/frontend/appShell/navigation/chat/chatRoute'),
@@ -164,6 +166,9 @@ test('keeps workspace selection available in the image-only tools menu', async (
   expect(workspace.address).toEqual({ sessionId: 'image-session' });
   act(() => workspace.onClose());
   expect(menu().open).toBe(true);
+  expect(menu().active).toBe(true);
+  expect(renderer.root.findByType('WorkspaceSheet' as never).props.open).toBe(false);
+  act(() => renderer.root.findByType('WorkspaceSheet' as never).props.onClosed());
   expect(renderer.root.findAllByType('WorkspaceSheet' as never)).toHaveLength(0);
 });
 
@@ -179,14 +184,19 @@ test.each([
   });
   await act(async () => trigger().onPress());
   const row = renderer.root.findByProps({ testID: 'chat-file-workspace' });
+  expect(row.findAllByType(ChevronRightIcon)).toHaveLength(expected ? 1 : 0);
   expect(row.findAllByType('Text' as never).map((node) => node.props.children)).toEqual(
     expected ? ['library.folders.title', expected] : ['library.folders.title'],
   );
   act(() => row.props.onPress());
-  expect(renderer.root.findByType('WorkspaceSheet' as never).props.address).toEqual({
+  const address = renderer.root.findByType('WorkspaceSheet' as never).props.address;
+  expect(address).toEqual({
     workspaceDraftId: expect.any(String),
     defaultFolderId: 'reports',
   });
+  expect(mockSetParams).toHaveBeenCalledWith(
+    expect.objectContaining({ agentId: 'agent-b', workspaceDraftId: address.workspaceDraftId }),
+  );
 });
 
 test.each(['minimal', 'standard'] as const)(
@@ -328,7 +338,9 @@ test('defers workspace, MCP prompt, and plugin queries until the tools menu and 
   expect(mockUsePluginCatalog).not.toHaveBeenCalled();
   expect(mockUsePluginConnections).not.toHaveBeenCalled();
 
-  act(() => renderer.root.findByProps({ testID: 'chat-composer-plugins' }).props.onPress());
+  const plugins = renderer.root.findByProps({ testID: 'chat-composer-plugins' });
+  expect(plugins.findAllByType(ChevronRightIcon)).toHaveLength(0);
+  act(() => plugins.props.onPress());
   expect(mockUsePluginCatalog).toHaveBeenCalledTimes(1);
   expect(mockUsePluginConnections).toHaveBeenCalledTimes(1);
 });

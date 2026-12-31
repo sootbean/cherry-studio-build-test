@@ -1,4 +1,15 @@
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { ActivityDot } from '@ui/components/progress/activity-dot';
+import { scrollToBottomButtonSize } from '@ui/components/scroll-to-bottom-button';
+import { SurfaceFrame } from '@ui/components/surface/surface-frame';
+import { useTactilePress } from '@ui/components/tactile-pressable';
+import { Glyph } from '@ui/components/typography/glyph';
+import { haptics } from '@ui/haptics';
+import { dockMetrics } from '@ui/layout/dock-metrics';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, pressMotion, spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
@@ -10,18 +21,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-
-import { haptics } from '../../../../haptics';
-import { useLiveReducedMotion } from '../../../../motion-preferences';
-import { duration, easing, pressMotion, spring } from '../../../../motion/tokens';
-import { cn } from '../../../../utils';
-import { BackgroundPressExclusion } from '../../../background-press';
-import { composerHorizontalScreenInset } from '../../../composer/utils/composer-dock-layout';
-import { ActivityDot } from '../../../progress/activity-dot';
-import { scrollToBottomButtonSize } from '../../../scroll-to-bottom-button';
-import { SurfaceFrame } from '../../../surface/surface-frame';
-import { useTactilePress } from '../../../tactile-pressable';
-import { Glyph } from '../../../typography/glyph';
 
 const BUTTON_SIZE = 40;
 const BUTTON_GAP = 8;
@@ -300,7 +299,7 @@ export function TaskAvatarDock({ accessibilityLabel, items, testID }: TaskAvatar
   const leftLaneMaxWidth = Math.max(
     BUTTON_SIZE,
     Math.floor((windowWidth - scrollToBottomButtonSize) / 2) -
-      composerHorizontalScreenInset -
+      dockMetrics.DOCK_HORIZONTAL_INSET -
       CENTER_CONTROL_CLEARANCE,
   );
 
@@ -308,7 +307,7 @@ export function TaskAvatarDock({ accessibilityLabel, items, testID }: TaskAvatar
     <View
       accessibilityLabel={accessibilityLabel}
       pointerEvents="box-none"
-      style={[styles.row, { maxWidth: leftLaneMaxWidth + composerHorizontalScreenInset }]}
+      style={[styles.row, { maxWidth: leftLaneMaxWidth + dockMetrics.DOCK_HORIZONTAL_INSET }]}
       testID={testID}
     >
       {entries.map((entry) => (
@@ -326,7 +325,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap-reverse',
     gap: BUTTON_GAP,
     paddingBottom: DOCK_GAP_ABOVE_ACCESSORY,
-    paddingLeft: composerHorizontalScreenInset,
+    paddingLeft: dockMetrics.DOCK_HORIZONTAL_INSET,
   },
   surface: {
     alignItems: 'center',

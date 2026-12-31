@@ -19,7 +19,19 @@ import type {
 import { getActiveProfile } from '@/shared/data/activeProfile';
 
 import { getBrowserDriver, type BrowserDriver } from '../../../../modules/agent-browser';
-import { browserUrl, pageResult, pageScript, type BrowserAction } from './page';
+import { browserUrl, pageResult, pageScript, type BrowserAction, type BrowserPage } from './page';
+import {
+  observePage,
+  PAGE_SETTLE_MS,
+  type BlockedPage,
+  type ObservedPage,
+} from './pageObservation';
+
+const loadTimeout = 12_000;
+const temporaryUnavailable = new Set(['covered', 'disabled', 'moving', 'hidden']);
+
+type View = { page: BrowserPage; full: boolean; viewport?: BrowserViewport };
+type PageRead = ObservedPage & { tab: number; tabs: number };
 
 const logger = loggerService.withContext('BrowserRuntime');
 // Native stores require a UUID. Enterprise profiles already have one. Reserve a stable
@@ -32,8 +44,10 @@ function browserProfile() {
 type Scope = { sessionId: string; turnId: string; signal: AbortSignal };
 type Task = {
   state: BrowserActivity;
+  sharedSites: Set<string>;
+  tabSites: Map<string, string>;
   epoch: number;
-  revision?: string;
+  view?: View;
   handbackViewport?: BrowserViewport;
   busy: boolean;
   driver: BrowserDriver;
@@ -87,13 +101,9 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     this.notify();
   }
 
-  private recordStep(task: Task, step: BrowserStep) {
-    this.update(task, { step, history: [...task.state.history.slice(-19), step] });
-  }
-
   private interrupt(task: Task, control: BrowserActivity['control']) {
     task.epoch++;
-    task.revision = undefined;
+    task.view = undefined;
     this.update(task, { control });
   }
 
@@ -111,7 +121,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       return;
     }
     const epoch = ++task.epoch;
-    task.revision = undefined;
+    task.view = undefined;
     const control = action === 'take' ? 'user' : action === 'pause' ? 'paused' : 'agent';
     // Revoke agent access synchronously. Only a successful native handback unlocks reads.
     if (control !== 'agent') this.update(task, { control });
@@ -218,7 +228,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     try {
       const check = await this.ready(scope, task);
       check();
-      this.recordStep(task, step);
+      this.update(task, { step });
       return await raceAbort(execute(task, check), task.lifetime.signal);
     } finally {
       task.busy = false;
@@ -226,35 +236,63 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     }
   }
 
-  async open(scope: Scope, address: string) {
-    if (this.clearing) throw new Error('Clearing browser data.');
-    this.validate(scope);
+  private resolveOpen(
+    sessionId: string,
+    turnId: string,
+    address: string,
+  ): { url: URL; task: Task | undefined } | { block: string } {
+    if (this.clearing) return { block: 'Clearing browser data.' };
+    if (this.stopped.get(sessionId) === turnId)
+      return { block: 'Browser stopped by user. Do not reopen.' };
     const url = browserUrl(address);
+    if (!url) return { block: 'Use a public HTTPS website without embedded credentials.' };
+    const task = this.tasks.get(sessionId);
+    if (task) {
+      if (task.state.turnId !== turnId) return { block: 'Another turn owns the browser.' };
+      if (task.state.tabIds.length >= 4)
+        return { block: 'Four tabs are already open. Switch to an existing tab.' };
+      if (task.busy || task.state.control !== 'agent')
+        return { block: 'Wait for the current browser operation or user handback.' };
+    }
+    return { url, task };
+  }
+
+  checkOpenAccess(sessionId: string, turnId: string, address: string) {
+    const result = this.resolveOpen(sessionId, turnId, address);
+    if ('block' in result) return result;
+    // Each origin requires its own approval until a tab at that origin has returned a shareable page.
+    return result.task?.sharedSites.has(result.url.origin) ? ('granted' as const) : undefined;
+  }
+
+  async open(scope: Scope, address: string, purpose?: string) {
+    this.validate(scope);
     const { sessionId, turnId } = scope;
-    let task = this.tasks.get(sessionId);
+    const result = this.resolveOpen(sessionId, turnId, address);
+    if ('block' in result) throw new Error(result.block);
+    const { url } = result;
+    let task = result.task;
     if (!task) {
       const driver = getBrowserDriver();
       if (!driver) throw new Error('Browser not installed.');
       task = {
         driver,
+        sharedSites: new Set(),
+        tabSites: new Map(),
         lifetime: new AbortController(),
         epoch: 0,
         busy: false,
         state: {
           turnId,
+          purpose,
           control: 'agent',
           step: 'open',
           site: url.origin,
           tabId: '',
           tabIds: [],
-          history: [],
         },
       };
       this.tasks.set(sessionId, task);
     }
-    if (task.state.site !== url.origin) throw new Error('Keep the approved site for this turn.');
-    if (task.state.tabIds.length >= 4)
-      throw new Error('Four tabs are already open. Switch to an existing tab.');
     return this.run(scope, 'open', async (current, check) => {
       const first = !current.state.tabIds.length;
       const id = randomUUID();
@@ -267,7 +305,13 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         if (first && this.tasks.get(sessionId) === current) await this.close(sessionId);
         throw error;
       }
-      this.update(current, { tabId: id, tabIds: [...current.state.tabIds, id] });
+      current.view = undefined;
+      current.tabSites.set(id, url.origin);
+      this.update(current, {
+        site: url.origin,
+        tabId: id,
+        tabIds: [...current.state.tabIds, id],
+      });
       return this.interact(scope, current, { action: 'read' }, check);
     });
   }
@@ -276,8 +320,10 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     return this.run(scope, command.action, async (task, check) => {
       if (command.action === 'switch') {
         const id = task.state.tabIds[command.tab - 1];
-        if (!id) throw new Error('Unknown tab.');
-        this.update(task, { tabId: id });
+        const site = id ? task.tabSites.get(id) : undefined;
+        if (!id || !site) throw new Error('Unknown tab.');
+        task.view = undefined;
+        this.update(task, { tabId: id, site });
         return this.interact(scope, task, { action: 'read' }, check);
       }
       return this.interact(scope, task, command, check);
@@ -285,7 +331,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
   }
 
   private async interact(scope: Scope, task: Task, command: BrowserAction, check: () => void) {
-    let login = false;
+    let login = command.action === 'handover' && command.reason === 'login';
     if (command.action !== 'handover') {
       const result = await this.inspect(task, command, check);
       check();
@@ -295,11 +341,11 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     // A sign-in can have multiple steps. Every additional read requires another explicit
     // handback. Never reuse the previous page or infer that authentication succeeded.
     for (;;) {
-      if (login) this.recordStep(task, 'login');
+      if (login) this.update(task, { step: 'login' });
       this.interrupt(task, 'waiting');
       const afterHandback = await this.ready(scope, task);
       afterHandback();
-      this.recordStep(task, 'read');
+      this.update(task, { step: 'read' });
       const page = await this.inspect(
         task,
         { action: 'read' },
@@ -312,44 +358,98 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         continue;
       }
       if (page.kind !== 'page') throw new Error('No shareable page after handback.');
-      this.recordStep(task, 'answering');
+      this.update(task, { step: login ? 'read' : 'answering' });
       return { ...page, handover: login ? ('login' as const) : ('completed' as const) };
     }
   }
 
+  /** Keep the operation lock through target checks, a single dispatch and observation. */
   private async inspect(
     task: Task,
     command: BrowserAction,
     check: () => void,
     viewport?: BrowserViewport,
-  ) {
-    const { site, tabId, tabIds } = task.state;
-    if ('revision' in command && task.revision !== command.revision)
-      throw new Error('Stale reference. Read again.');
-    task.revision = undefined;
-    const revision = randomUUID();
-    const script = pageScript(site, command, revision, viewport);
-    const deadline = Date.now() + 12000;
-    for (;;) {
-      check();
-      const raw = await task.driver.evaluate(tabId, script);
-      check();
-      if (raw !== '{"loading":true}') {
-        const result = pageResult.parse(JSON.parse(raw));
-        if (result.kind === 'page' && result.revision === revision) task.revision = revision;
-        return { ...result, tab: tabIds.indexOf(tabId) + 1, tabs: tabIds.length };
+  ): Promise<PageRead | BlockedPage> {
+    const previous = task.view;
+    const targeted = 'ref' in command && command.ref !== undefined;
+    if (targeted) {
+      if (!previous || previous.page.revision !== command.revision) return { kind: 'stale' };
+      const element = previous.page.elements.find(({ ref }) => ref === command.ref);
+      if (!element) return { kind: 'stale' };
+      if (!element.actions.includes(command.action)) {
+        const reason =
+          element.reason === 'cross_origin' && command.action !== 'click'
+            ? 'unsupported'
+            : (element.reason ?? 'unsupported');
+        return {
+          kind: 'unavailable',
+          reason,
+          actions: element.actions,
+        };
       }
-      if (Date.now() >= deadline || command.action !== 'read')
-        throw new Error('Page loading. Read again.');
-      await new Promise((resolve) => setTimeout(resolve, 120));
     }
+    const scoped =
+      command.action === 'find' ||
+      command.action === 'wait' ||
+      (command.action === 'read' && targeted);
+    if (scoped) viewport ??= previous?.viewport;
+    task.view = undefined;
+    const full = !scoped && !viewport;
+    const before = full && previous?.full ? previous.page : undefined;
+    const { site, tabId, tabIds } = task.state;
+    const deadline = Date.now() + loadTimeout;
+    const evaluate = async (action: BrowserAction) => {
+      const revision = randomUUID();
+      const script = pageScript(site, action, revision, viewport);
+      const targetDeadline = Date.now() + PAGE_SETTLE_MS;
+      for (;;) {
+        check();
+        const raw = await task.driver.evaluate(tabId, script);
+        check();
+        if (raw !== '{"loading":true}') {
+          const result = pageResult.parse(JSON.parse(raw));
+          if (result.kind === 'page' && result.revision !== revision)
+            return { kind: 'stale' } as const;
+          // Only the original, offered target can be temporarily unavailable.
+          // A dispatch, navigation, lost response or control change is never retried.
+          if (
+            result.kind === 'unavailable' &&
+            temporaryUnavailable.has(result.reason) &&
+            targeted &&
+            action === command &&
+            Date.now() < targetDeadline
+          ) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, result.reason === 'moving' ? 40 : 120),
+            );
+            continue;
+          }
+          return result;
+        }
+        if (Date.now() >= deadline || !['read', 'find', 'wait'].includes(action.action))
+          throw new Error('Page loading. Read again.');
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
+    };
+
+    const initial = await evaluate(command);
+    check();
+    const read = command.action === 'wait' ? command : { action: 'read' as const };
+    const result = await observePage(command, initial, before, () => evaluate(read), deadline);
+    check();
+    if (result.kind !== 'page') return result;
+    task.sharedSites.add(site);
+    task.view = { page: result, full, viewport };
+    return { ...result, tab: tabIds.indexOf(tabId) + 1, tabs: tabIds.length };
   }
 
   async capture(scope: Scope) {
     return this.run(scope, 'capture', async (task, check) => {
       const page = await this.inspect(task, { action: 'read' }, check);
-      if (page.kind !== 'page') throw new Error('Capture blocked. Check page manually.');
       check();
+      // The private preflight snapshot was never offered to the model.
+      task.view = undefined;
+      if (page.kind !== 'page') throw new Error('Capture blocked. Check page manually.');
       const image = await task.driver.capture(task.state.tabId);
       check();
       if (!image) throw new Error('Capture unavailable.');

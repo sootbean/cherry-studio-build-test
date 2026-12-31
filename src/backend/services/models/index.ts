@@ -1,5 +1,6 @@
 import type { ModelListResult } from '@cherrystudio/ai-runtime/provider';
 
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import type {
   ChatModelCheckResult,
   CheckModelsHealthInput,
@@ -10,11 +11,11 @@ import type {
   ReconcileModelsResult,
 } from '@/shared/contracts/models';
 import { ModelPullError, ModelPullTimeoutError } from '@/shared/contracts/models';
-import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { ProviderSetupError } from '@/shared/contracts/providers';
 import type { AddModelInput, ModelListQuery } from '@/shared/data/api/schemas/models';
 import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
 import type { ApiKeyEntry, AuthConfig, Provider } from '@/shared/data/types/provider';
+import { classifyAiFailureReason, createModelPullFailure } from '@/shared/utils/aiFailure';
 import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
 import { getProviderConfigurationIssue } from '../providers/providerConfiguration';
@@ -41,11 +42,14 @@ type ProviderWorkflowData = {
 };
 
 type ModelsAi = {
-  listModels(input: {
-    providerId: string;
-    requestOptions: { signal: AbortSignal };
-    throwOnError: true;
-  }): Promise<ModelListResult>;
+  listModels(
+    input: {
+      providerId: string;
+      requestOptions: { signal: AbortSignal };
+      throwOnError: true;
+    },
+    candidate?: { provider: Provider; apiKey: string },
+  ): Promise<ModelListResult>;
 };
 
 export type ModelsModuleDependencies = {
@@ -62,7 +66,7 @@ export type ModelsModuleDependencies = {
   isOAuthSignedIn?(provider: Provider): Promise<boolean>;
 };
 
-export function createModelsModule(dependencies: ModelsModuleDependencies): ModelsModule {
+export function createModelsModule(dependencies: ModelsModuleDependencies) {
   const requireModel = async (id: UniqueModelId): Promise<Model> => {
     const model = await dependencies.models.get(id);
     if (!model) {
@@ -110,25 +114,13 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
     for (const [index, model] of models.entries()) {
       throwIfAborted(input.signal);
 
-      let result: ModelHealthResult;
-      try {
-        const check = await probeChatModel(model, {
-          apiKeyOverride: input.apiKey,
-          signal: input.signal,
-          timeoutMs: input.timeoutMs ?? defaultHealthTimeoutMs,
-        });
-        throwIfAborted(input.signal);
-        result =
-          check.status === 'success'
-            ? { latency: check.latency, model, status: 'success' }
-            : { reason: check.reason, model, status: 'failed' };
-      } catch (error) {
-        if (input.signal?.aborted) {
-          throw error;
-        }
-        result = { error: errorMessage(error), model, status: 'failed' };
-      }
-
+      const check = await probeChatModel(model, {
+        apiKeyOverride: input.apiKey,
+        signal: input.signal,
+        timeoutMs: input.timeoutMs ?? defaultHealthTimeoutMs,
+      });
+      throwIfAborted(input.signal);
+      const result: ModelHealthResult = { model, ...check };
       results[index] = result;
       input.onResult?.(result, index);
     }
@@ -136,9 +128,16 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
     return results;
   };
 
-  const pull = async (providerId: string, signal?: AbortSignal): Promise<ModelPullResult> => {
-    const provider = await dependencies.providers.get(providerId);
-    if (provider.modelListSource !== 'registry') {
+  // A native setup card can try a new key against the already validated preset before saving.
+  const pull = async (
+    providerId: string,
+    signal?: AbortSignal,
+    candidate?: { provider: Provider; apiKey: string },
+  ): Promise<ModelPullResult> => {
+    const provider = candidate?.provider ?? (await dependencies.providers.get(providerId));
+    if (candidate && (provider.id !== providerId || provider.authType !== 'api-key'))
+      throw new ProviderSetupError('unsupported-auth');
+    if (!candidate && provider.modelListSource !== 'registry') {
       const [keys, auth] = await Promise.all([
         dependencies.providers.keys(providerId),
         dependencies.providers.auth(providerId),
@@ -152,20 +151,25 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
       if (issue) throw new ProviderSetupError(issue);
     }
     throwIfAborted(signal);
-    const [localModels, remoteCatalog] = await runPullRequest(signal, (requestSignal) =>
-      Promise.all([
-        dependencies.models.list({ providerId }),
-        dependencies.ai.listModels({
+    const loadCatalog = async (requestSignal: AbortSignal) => {
+      try {
+        const request = {
           providerId,
           requestOptions: { signal: requestSignal },
-          throwOnError: true,
-        }),
-      ]),
-    ).catch((error: unknown) => {
-      throwIfAborted(signal);
-      if (error instanceof ModelPullTimeoutError) throw error;
-      throw new ModelPullError(classifyPullFailure(error));
-    });
+          throwOnError: true as const,
+        };
+        return await (candidate
+          ? dependencies.ai.listModels(request, candidate)
+          : dependencies.ai.listModels(request));
+      } catch (error) {
+        throwIfAborted(requestSignal);
+        if (error instanceof ModelPullError) throw error;
+        throw new ModelPullError(createModelPullFailure(normalizeAiError(error)));
+      }
+    };
+    const [localModels, remoteCatalog] = await runPullRequest(signal, (requestSignal) =>
+      Promise.all([dependencies.models.list({ providerId }), loadCatalog(requestSignal)]),
+    );
     throwIfAborted(signal);
     const supportedLocalModels = localModels.filter((model) =>
       dependencies.isSystemSupportedModel(provider, model),
@@ -212,12 +216,25 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
     options: Parameters<ModelsModuleDependencies['checkChatModel']>[1],
   ): Promise<ChatModelCheckResult> => {
     throwIfAborted(options.signal);
-    const provider = await dependencies.providers.get(model.providerId);
+    let provider: Provider;
+    try {
+      provider = await dependencies.providers.get(model.providerId);
+    } catch {
+      throwIfAborted(options.signal);
+      return { status: 'failed', reasonCode: 'internal' };
+    }
     throwIfAborted(options.signal);
     if (!isTextGenerationModel(model) || !dependencies.isSystemSupportedModel(provider, model)) {
-      return { status: 'failed', reason: 'model' };
+      return { status: 'failed', reasonCode: 'model_not_found' };
     }
-    return dependencies.checkChatModel(model, options);
+    try {
+      const result = await dependencies.checkChatModel(model, options);
+      throwIfAborted(options.signal);
+      return result;
+    } catch (error) {
+      throwIfAborted(options.signal);
+      return { status: 'failed', reasonCode: classifyAiFailureReason(normalizeAiError(error)) };
+    }
   };
 
   const checkChat: ModelsModule['checkChat'] = async ({ modelId, signal }) => {
@@ -225,7 +242,7 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
     return probeChatModel(await requireModel(modelId), { signal });
   };
 
-  return { checkChat, checkHealth, pull, reconcile };
+  return { checkChat, checkHealth, pull, reconcile } satisfies ModelsModule;
 }
 
 function buildPullPreview(
@@ -286,27 +303,4 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) {
     throw signal.reason ?? new Error('Provider model operation aborted');
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message.trim() ? error.message : String(error);
-}
-
-function classifyPullFailure(error: unknown): ModelPullError['reason'] {
-  if (error instanceof ProviderAccountError) {
-    if (error.reason === 'authorization') return 'authentication';
-    if (error.reason === 'network') return 'network';
-  }
-  if (error && typeof error === 'object') {
-    const status = 'statusCode' in error ? error.statusCode : undefined;
-    if (status === 401 || status === 403) return 'authentication';
-    if (status === 404 || status === 405 || status === 501) return 'unavailable';
-    if (status === 429) return 'rate-limited';
-    if (typeof status === 'number' && status >= 500) return 'unavailable';
-    if ('cause' in error && error.cause && error.cause !== error) {
-      const cause = error.cause;
-      if (cause instanceof TypeError) return 'network';
-    }
-  }
-  return error instanceof TypeError ? 'network' : 'failed';
 }

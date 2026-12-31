@@ -407,6 +407,31 @@ describe('partitionMessageParts', () => {
     }
   });
 
+  test('counts settled browser receipts, keeping live previews separate from external tools', () => {
+    const browser = [
+      { ...tool('browser_open'), state: 'input-available' },
+      {
+        ...tool('alias'),
+        toolRef: { source: 'builtin', name: 'alias', capabilityId: 'browser_use' },
+      },
+      tool('browser_use'),
+      { ...tool('browser_capture'), state: 'output-denied' },
+    ] as CherryMessagePart[];
+    expect(partitionMessageParts(browser).process.map(({ part }) => part)).toEqual(
+      browser.slice(1),
+    );
+
+    const external = {
+      ...tool('browser_open'),
+      toolMetadata: { cherry: { tool: { type: 'mcp', serverId: 'server' } } },
+    } as CherryMessagePart;
+    const read = tool('read');
+    const answer = text('Summary');
+    const result = partitionMessageParts([read, ...browser, external, answer]);
+    expect(result.process.map(({ part }) => part)).toEqual([read, ...browser.slice(1), external]);
+    expect(result.body).toEqual([{ index: 6, kind: 'part', part: answer }]);
+  });
+
   test('provider web searches stay invisible and do not create an empty process group', () => {
     const provider = providerWebSearch();
     const grouped = partitionMessageParts([tool('a'), provider, tool('b')]);

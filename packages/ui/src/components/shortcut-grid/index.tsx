@@ -1,12 +1,12 @@
+import { ColumnGrid } from '@ui/layout/column-grid';
+import { PageContainer } from '@ui/layout/page-container';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
 import type { ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import type { GestureType } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ColumnGrid } from '../../layout/column-grid';
-import { PageContainer } from '../../layout/page-container';
-import { layoutSpacing } from '../../layout/spacing';
-import { useLayoutWidth } from '../../layout/use-layout-width';
 import { DockDragHandle } from '../navigation-dock/drag-handle';
 import type { ScrollInteractionHandlers } from '../scroll-interaction';
 import { Typography } from '../typography';
@@ -40,6 +40,7 @@ export type ShortcutGridProps = {
   maxColumns?: 2 | 3;
   wide: boolean;
   bottomClearance: number;
+  leadingClearance?: number;
   trailingClearance?: number;
   emptyLabel?: string;
   hint: string;
@@ -53,6 +54,7 @@ function ShortcutGridRoot({
   maxColumns = 3,
   wide,
   bottomClearance,
+  leadingClearance = 0,
   trailingClearance = 0,
   emptyLabel,
   hint,
@@ -64,7 +66,7 @@ function ShortcutGridRoot({
   const { fontScale } = useWindowDimensions();
   const { onLayout, width: containerWidth } = useLayoutWidth();
   const safeBottom = Platform.OS === 'ios' ? 0 : bottom;
-  const paddingLeft = left + layoutSpacing.pageGutter;
+  const paddingLeft = Math.max(left, leadingClearance) + layoutSpacing.pageGutter;
   const paddingRight = Math.max(right, trailingClearance) + layoutSpacing.pageGutter;
   const resolvedColumns = resolveShortcutGridColumns({
     containerWidth,
@@ -137,15 +139,14 @@ function Tile({ gesture, icon, label, onPress, state = 'idle', testID }: Shortcu
       <Pressable
         accessibilityLabel={label}
         accessibilityRole="button"
-        className={`min-h-29 w-full grow flex-col items-start justify-between rounded-3xl border-continuous border p-4 ${tileStates[state]}`}
+        className={`min-h-29 w-full grow flex-col items-start justify-between gap-3 rounded-3xl border-continuous border p-4 ${tileStates[state]}`}
         onPress={onPress}
         testID={testID}
       >
         <Typography.Body emphasis="medium" numberOfLines={2}>
           {label}
         </Typography.Body>
-        {/* Compensate for the 24x24 viewBox inner margin so the glyph's left edge aligns with the title. */}
-        <View className="-ml-0.5">{icon}</View>
+        <View>{icon}</View>
       </Pressable>
     </DockDragHandle>
   );

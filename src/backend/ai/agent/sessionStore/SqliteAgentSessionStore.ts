@@ -81,6 +81,7 @@ import {
   type AgentSessionView,
 } from '@/shared/contracts/agent';
 import type { CloudAutoModelStickyChoice } from '@/shared/contracts/cloud';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
 import { SkillActivationSchema } from '@/shared/data/types/skill';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
@@ -90,6 +91,7 @@ import { sha256HexOfText } from '@/shared/utils/sha256';
 import { RuntimeCorruptLaneError, type RuntimeContextCheckpoint } from '../runtime';
 import type {
   AgentSessionStore,
+  ContextCheckpointCursor,
   DeleteTurnInput,
   DeleteTurnResult,
   EditMessageInput,
@@ -313,6 +315,49 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     });
   }
 
+  async renameSessionsForTool(changes: readonly { id: string; title: string; expected: string }[]) {
+    const sessions = await this.dbService.withWriteTx(async (tx) => {
+      const rows: AgentSessionView[] = [];
+      for (const { id, title, expected } of changes) {
+        // One transaction: a conflict must roll back earlier renames too.
+        const [row] = await tx
+          .update(agentSessionTable)
+          .set({
+            name: title,
+            isNameManuallyEdited: true,
+            updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+          })
+          .where(
+            and(
+              eq(agentSessionTable.id, id),
+              eq(agentSessionTable.name, expected),
+              inArray(
+                agentSessionTable.agentId,
+                tx
+                  .select({ id: agentTable.id })
+                  .from(agentTable)
+                  .where(isNull(agentTable.deletedAt)),
+              ),
+              isNull(agentSessionTable.ownerSessionId),
+              isNull(agentSessionTable.deletedAt),
+            ),
+          )
+          .returning();
+        if (!row) throw DataApiErrorFactory.conflict('Session title changed.');
+        rows.push(toAgentSessionView(row));
+      }
+      return rows;
+    });
+    publishDataApiChanges([
+      '/agent-sessions',
+      ...sessions.flatMap((row) => [
+        `/agent-sessions/${row.id}`,
+        `/agents/${row.agentId}/sessions`,
+      ]),
+    ]);
+    return sessions;
+  }
+
   async autoRenameSession(
     sessionId: string,
     expectedName: string,
@@ -347,20 +392,46 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     return session;
   }
 
-  async trashSession(sessionId: string): Promise<boolean> {
+  async trashSession(
+    sessionId: string,
+    expected?: { updatedAt: number; hasForks: boolean },
+  ): Promise<boolean> {
     const trashed = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx
-        .select({ id: agentSessionTable.id })
+        .select({ updatedAt: agentSessionTable.updatedAt })
         .from(agentSessionTable)
         .where(
           and(
             eq(agentSessionTable.id, sessionId),
             isNull(agentSessionTable.ownerSessionId),
             isNull(agentSessionTable.deletedAt),
+            expected
+              ? inArray(
+                  agentSessionTable.agentId,
+                  tx
+                    .select({ id: agentTable.id })
+                    .from(agentTable)
+                    .where(isNull(agentTable.deletedAt)),
+                )
+              : undefined,
           ),
         )
         .limit(1);
       if (!existing) return false;
+      if (expected) {
+        const [fork] = await tx
+          .select({ id: agentSessionTable.id })
+          .from(agentSessionTable)
+          .where(
+            and(
+              eq(agentSessionTable.forkedFromSessionId, sessionId),
+              isNull(agentSessionTable.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (existing.updatedAt !== expected.updatedAt || !!fork !== expected.hasForks)
+          throw DataApiErrorFactory.conflict('Session changed.');
+      }
       const deletedAt = Date.now();
       // Promote surviving active child forks to independent roots before hiding their source.
       await tx
@@ -385,17 +456,23 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
             isNull(agentSessionTable.deletedAt),
           ),
         );
-      // Settle any lingering unsettled assistant rows (e.g. recovery-isolated sessions) so restore starts clean.
-      await tx
-        .update(agentSessionMessageTable)
-        .set({ status: 'interrupted' })
-        .where(
-          and(
-            inArray(agentSessionMessageTable.sessionId, ownedOrSelfSubquery),
-            eq(agentSessionMessageTable.role, 'assistant'),
-            inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
-          ),
-        );
+      const unsettled = and(
+        inArray(agentSessionMessageTable.sessionId, ownedOrSelfSubquery),
+        eq(agentSessionMessageTable.role, 'assistant'),
+        inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
+      );
+      if (expected) {
+        // Recovery can leave an unsettled row even when the Host has no in-memory lane.
+        const [running] = await tx
+          .select({ id: agentSessionMessageTable.id })
+          .from(agentSessionMessageTable)
+          .where(unsettled)
+          .limit(1);
+        if (running) throw DataApiErrorFactory.conflict('Session has unfinished work.');
+      } else {
+        // Direct deletion also settles recovery-isolated rows so restore starts clean.
+        await tx.update(agentSessionMessageTable).set({ status: 'interrupted' }).where(unsettled);
+      }
       // Mirror deletion on private delegated subagent sessions owned by this Session so they stay
       // hidden while trashed and recover together if the parent Session is restored.
       await tx
@@ -422,7 +499,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       return Boolean(updated);
     });
     if (trashed) {
-      publishDataApiChanges(['/trash', '/trash/summary']);
+      publishDataApiChanges([
+        '/trash',
+        '/trash/summary',
+        ...(expected ? ['/agent-sessions', `/agent-sessions/${sessionId}`] : []),
+      ]);
     }
     return trashed;
   }
@@ -1465,10 +1546,19 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     sessionId: string,
     afterTurnId: string | null,
     through?: string | null,
-    options?: { includeReferencedFiles?: boolean; signal?: AbortSignal },
+    options?: {
+      includeReferencedFiles?: boolean;
+      signal?: AbortSignal;
+      replayFromUserMessageId?: string;
+      resumeTurnId?: string;
+    },
   ) {
     return this.dbService.withRead(async (sqlite) => {
       const signal = options?.signal;
+      const replayFrom = options?.replayFromUserMessageId;
+      const resumeTurnId = options?.resumeTurnId;
+      // Keep the checkpoint owner on the selected path. A bounded prefix may restart
+      // earlier, but never jump over the owner or resume in another branch.
       const [anchor] =
         afterTurnId === null
           ? []
@@ -1476,10 +1566,28 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
               sqlite,
               sql`
               WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, through)})
-              SELECT path.distance AS "distance"
+              SELECT ${replayFrom ? sql`retained.distance + 1` : sql`path.distance`} AS "distance"
               FROM path
               JOIN agent_session_message AS message ON message.id = path.id
+              ${
+                replayFrom
+                  ? sql`JOIN path AS retained ON retained.id = ${replayFrom}
+                AND retained.distance >= path.distance
+                JOIN agent_session_message AS first ON first.id = retained.id
+                AND first.session_id = ${sessionId} AND first.role = 'user'`
+                  : sql``
+              }
               WHERE message.session_id = ${sessionId} AND message.turn_id = ${afterTurnId}
+              ${
+                resumeTurnId
+                  ? sql`AND EXISTS (
+                      SELECT 1 FROM path AS resumed
+                      JOIN agent_session_message AS split ON split.id = resumed.id
+                      WHERE resumed.distance < path.distance AND split.session_id = message.session_id
+                        AND split.turn_id = ${resumeTurnId} AND split.turn_id != message.turn_id
+                    )`
+                  : sql``
+              }
               ORDER BY path.distance ASC, message.id DESC
               LIMIT 1
             `,
@@ -1709,7 +1817,33 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     excludeAssistantMessageId?: string,
     through?: string | null,
     signal?: AbortSignal,
+    cursor?: ContextCheckpointCursor,
   ) {
+    // Older snapshots tagged only raw mode inside the payload. Filter those
+    // hints here so a switch doesn't read every incompatible snapshot into JS.
+    // The Runtime still validates the selected candidate.
+    let earlier = sql``;
+    if (cursor) {
+      const {
+        beforeAssistantMessageId,
+        promptMode,
+        nativeSinceUserMessageId,
+        rejectedSummaryBoundary,
+      } = cursor;
+      const matching = sql`COALESCE(
+        json_extract(message.context_checkpoint, '$.promptMode'),
+        json_extract(message.context_checkpoint, '$.payload.promptMode'),
+        'managed'
+      ) = ${promptMode}`;
+      const boundary = sql`json_extract(message.context_checkpoint, '$.summaryBoundaryUserMessageId')`;
+      const eligible = nativeSinceUserMessageId
+        ? sql`path.distance < (SELECT distance FROM path WHERE id = ${nativeSinceUserMessageId}) AND ${matching}`
+        : sql`${matching} OR (${boundary} IS NOT NULL AND ${boundary} IS NOT ${rejectedSummaryBoundary ?? null})`;
+      earlier = sql`
+        AND path.distance > (SELECT distance FROM path WHERE id = ${beforeAssistantMessageId})
+        AND CASE WHEN json_valid(message.context_checkpoint) THEN ${eligible} ELSE 0 END
+      `;
+    }
     const [row] = await this.dbService.withRead(
       (sqlite) =>
         readSqliteRows<{ assistantMessageId: string; checkpointJson: string }>(
@@ -1724,6 +1858,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           AND ${settledAssistantStatusSql}
           AND message.context_checkpoint IS NOT NULL
           ${excludeAssistantMessageId ? sql`AND message.id != ${excludeAssistantMessageId}` : sql``}
+          ${earlier}
         ORDER BY path.distance ASC, message.id DESC
         LIMIT 1
       `,
@@ -1742,6 +1877,39 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       // Return the raw value so the Host can classify it and fall back to full history.
     }
     return { assistantMessageId: row.assistantMessageId, checkpoint };
+  }
+
+  async hasTextOnlyPrefix(
+    sessionId: string,
+    firstRetainedUserMessageId: string,
+    signal?: AbortSignal,
+  ) {
+    // Check the actual summarized branch. The retained messages cannot tell us whether
+    // a tool, file, or inherited conversation contributed to the summary.
+    const [row] = await this.dbService.withRead(
+      (sqlite) =>
+        readSqliteRows<{ eligible: number }>(
+          sqlite,
+          sql`
+        WITH path AS MATERIALIZED (${messagePathRowsSql(sessionId, firstRetainedUserMessageId)})
+        SELECT 1 AS eligible FROM agent_session AS session
+        WHERE session.id = ${sessionId} AND session.owner_session_id IS NULL
+          AND EXISTS (SELECT 1 FROM path WHERE distance > 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM path
+            JOIN agent_session_message AS message ON message.id = path.id
+            LEFT JOIN agent_session_message_part AS part ON part.message_id = message.id
+            WHERE path.distance > 0 AND (
+              message.session_id != session.id OR message.role NOT IN ('user', 'assistant')
+              OR part.type IS NULL OR part.type NOT IN ('text', 'reasoning', 'data-compaction-anchor')
+            )
+          )
+      `,
+          signal,
+        ),
+      signal,
+    );
+    return row?.eligible === 1;
   }
 
   async saveContextCheckpoint(

@@ -10,11 +10,23 @@ import {
   WEB_SEARCH_TOOL_NAME,
 } from '@/shared/data/builtInTools/names';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
+import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { managedFileResolver, type TurnToolResources } from '../../resources/managedFileResolver';
 import type { RuntimeTool } from '../../runtime';
 import { createAgentConfigurationTools } from '../agent/configuration';
 import { createAgentManagementTools } from '../agent/management';
+import {
+  type ApplicationContext,
+  createHistoryTools,
+  createSessionTools,
+  createModelTools,
+  createSettingsTools,
+  createUsageTools,
+  createWorkspaceTools,
+  createDiagnosticTools,
+  createConnectionTools,
+} from '../application';
 import { type AskUserQuestion, createAskUserQuestionTool } from '../askUserQuestion';
 import { createBrowserTools } from '../browser';
 import {
@@ -29,10 +41,15 @@ import {
   createReminderTools,
   type DeviceToolDependencies,
 } from '../device';
+import { createDataTools } from '../file/data';
 import { createEditFileTool } from '../file/edit';
 import { createFileLibraryTools, createSearchFileContentTool } from '../file/library';
 import { createFileLibraryManagementTools } from '../file/manage';
+import { createMediaTools } from '../file/media';
+import { createPdfTools } from '../file/pdf';
+import { createFileRangeTools } from '../file/ranges';
 import { type createReadFileContentReader, createReadFileTool } from '../file/read';
+import { createVersionTools } from '../file/versions';
 import { createWriteFileTool } from '../file/write';
 import { createFilePartHandler } from '../file/writeParts';
 import { createHttpRequestTool } from '../httpRequest';
@@ -52,11 +69,13 @@ import { createSshFileTools } from '../ssh/files';
 import { createSshListConnectionsTool, createSshTool } from '../ssh/terminal';
 import { createTranscribeAudioTool } from '../transcribeAudio';
 import { createDownloadFileTool, createWebTools } from '../web';
+import { createWorkspaceTool } from '../workspace';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const logger = loggerService.withContext('BuiltInToolRegistry');
 
 export type BuiltInToolFactoryContext = {
+  readonly application?: ApplicationContext;
   readonly services: SystemCapabilityServices;
   readonly deps: SystemCapabilitySourceDependencies;
   readonly scope: BuiltInToolScope;
@@ -66,7 +85,8 @@ export type BuiltInToolFactoryContext = {
   readonly agentId: string | undefined;
   readonly askUser: AskUserQuestion;
   readonly fileAccess: WorkspaceFileAccess;
-  readonly workspaceName: string | undefined;
+  readonly workspaceTargets?: ReadonlyMap<string, RuntimeTool>;
+  readonly workspaceFolder: FileFolder | null;
   readonly acceptsImages: boolean;
   readonly transcriptionEngine: VoiceEngineId | null;
   readonly readContent: ReturnType<typeof createReadFileContentReader>;
@@ -118,6 +138,33 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     create: (ctx) => [createSkillInventoryTool(ctx.deps.skillLibrary, ctx.agentId)],
   },
   {
+    id: 'workspaceRuntime',
+    capabilities: ['run_workspace'],
+    delegated: false,
+    async create({ fileAccess, services, workspaceFolder, agentId, resources, workspaceTargets }) {
+      const projects = services.projects;
+      if (!projects) return [];
+      if (fileAccess.folderId ? !workspaceFolder : !projects.sharedLinux?.()) return [];
+      try {
+        if (!(await projects.available(new AbortController().signal))) return [];
+      } catch {
+        logger.warn('Could not read the local workspace environment');
+        return [];
+      }
+      return [
+        createWorkspaceTool(
+          projects,
+          fileAccess,
+          agentId,
+          workspaceFolder?.name,
+          resources.inputFiles,
+          workspaceTargets,
+          services.github,
+        ),
+      ];
+    },
+  },
+  {
     id: 'editFile',
     capabilities: ['edit_file'],
     create: (ctx) => [
@@ -153,6 +200,37 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     create: (ctx) => [
       createSearchFileContentTool(ctx.fileAccess, managedFileResolver, ctx.readContent),
     ],
+  },
+  {
+    id: 'fileRangeTools',
+    capabilities: ['scan_text', 'read_archive', 'extract_archive'],
+    create: (ctx) => createFileRangeTools(ctx.fileAccess),
+  },
+  {
+    id: 'dataTools',
+    capabilities: ['query_data'],
+    create: (ctx) => createDataTools(ctx.fileAccess),
+  },
+  {
+    id: 'versionTools',
+    capabilities: [
+      'diff_files',
+      'compare_documents',
+      'compare_workbooks',
+      'file_history',
+      'restore_version',
+    ],
+    create: (ctx) => createVersionTools(ctx.fileAccess),
+  },
+  {
+    id: 'pdfTools',
+    capabilities: ['process_pdf', 'read_pdf_page'],
+    create: (ctx) => createPdfTools(ctx.fileAccess),
+  },
+  {
+    id: 'mediaTools',
+    capabilities: ['process_image', 'process_media'],
+    create: (ctx) => createMediaTools(ctx.fileAccess),
   },
   {
     id: 'writeFile',
@@ -206,13 +284,14 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
       'create_workspace_folder',
       'library_search_files',
       'library_read_file',
+      'library_authorize_file',
     ],
     create: (ctx) =>
       createFileLibraryTools(
         ctx.fileAccess,
         managedFileResolver,
         ctx.documentParserMode,
-        ctx.workspaceName,
+        ctx.workspaceFolder,
         ctx.acceptsImages,
         ctx.readContent,
       ),
@@ -418,6 +497,60 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         ...createSshFileTools(ctx.services.ssh, ctx.sessionId, target, ctx.fileAccess),
       ];
     },
+  },
+  {
+    id: 'appHistory',
+    capabilities: ['history_search', 'history_read'],
+    delegated: false,
+    create: ({ application }) => (application ? createHistoryTools(application) : []),
+  },
+  {
+    id: 'appSession',
+    capabilities: [
+      'session_list',
+      'session_rename',
+      'session_set_model',
+      'session_trash',
+      'session_restore',
+    ],
+    delegated: false,
+    create: ({ application }) => (application ? createSessionTools(application) : []),
+  },
+  {
+    id: 'appModel',
+    capabilities: ['model_list', 'provider_list'],
+    delegated: false,
+    create: ({ application }) => (application ? createModelTools(application) : []),
+  },
+  {
+    id: 'appSettings',
+    capabilities: ['settings_get', 'settings_update'],
+    delegated: false,
+    create: ({ application }) => (application ? createSettingsTools(application) : []),
+  },
+  {
+    id: 'appUsage',
+    capabilities: ['usage_summary'],
+    delegated: false,
+    create: ({ application }) => (application ? createUsageTools(application) : []),
+  },
+  {
+    id: 'appWorkspace',
+    capabilities: ['workspace_get', 'workspace_set'],
+    delegated: false,
+    create: ({ application }) => (application ? createWorkspaceTools(application) : []),
+  },
+  {
+    id: 'appDiagnostic',
+    capabilities: ['diagnose_issue'],
+    delegated: false,
+    create: ({ application }) => (application ? createDiagnosticTools(application) : []),
+  },
+  {
+    id: 'appConnection',
+    capabilities: ['service_connect'],
+    delegated: false,
+    create: ({ application }) => (application ? createConnectionTools(application) : []),
   },
 ];
 

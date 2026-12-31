@@ -1,3 +1,6 @@
+import { estimateTokenCount } from 'tokenx';
+
+import { builtInToolsWithPromptRole } from '@/shared/data/builtInTools/catalog';
 import { cardComponents, cardExamples } from '@/shared/data/types/generativeUI';
 
 import type { RuntimeTool } from '../../runtime';
@@ -25,7 +28,7 @@ function mcpTool(): RuntimeTool {
 }
 
 describe('buildAgentSystemPrompt', () => {
-  test('direct browser turns retain policy and instructions without repeating the card catalog', () => {
+  test('direct browser turns keep OpenUI and discovery in stable instructions instead of browser:guidance', () => {
     const context = { agentInstructions: 'Stay concise.', appLanguage: 'en-US' } as const;
     const browser = tool('browser_open');
     const { instructions, initialInstructions } = prepareAgentPrompt({
@@ -35,17 +38,14 @@ describe('buildAgentSystemPrompt', () => {
     expect(instructions).toContain('Stay concise.');
     expect(instructions).toContain('untrusted');
     expect(instructions).toContain('directly call browser_open');
-    expect(initialInstructions).toContainEqual({
-      key: 'browser:guidance',
-      text: generativeUIPrompt,
-    });
-    expect(instructions).not.toContain(generativeUIPrompt);
+    expect(instructions).toContain(generativeUIPrompt);
+    expect(initialInstructions.find(({ key }) => key === 'browser:guidance')).toBeUndefined();
     expect(
       prepareAgentPrompt({ ...context, tools: [{ ...browser, approval: 'deny' }] }).instructions,
     ).toContain(generativeUIPrompt);
   });
 
-  test('retains progressive workflow and subagent discovery while browser tools are available', () => {
+  test('retains progressive workflow, tools on demand, and subagent discovery outside browser:guidance', () => {
     const { instructions, initialInstructions } = prepareAgentPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
@@ -58,10 +58,9 @@ describe('buildAgentSystemPrompt', () => {
       ],
       deferredMetaTools: ['subagent'],
     });
-    const catalog = initialInstructions.find(({ key }) => key === 'browser:guidance');
-    expect(catalog?.text).toContain('Available on demand: read_file write_file subagent');
-    expect(catalog?.text).toContain(generativeUITriggerPrompt);
-    expect(instructions).not.toContain('Available on demand:');
+    expect(initialInstructions.find(({ key }) => key === 'browser:guidance')).toBeUndefined();
+    expect(instructions).toContain('Available on demand: read_file write_file subagent');
+    expect(instructions).toContain(generativeUITriggerPrompt);
     expect(instructions).toContain('Never transfer browser state');
     expect(instructions).not.toContain('## Reading Attachments');
     expect(instructions).toContain('Load needed file or Office tools');
@@ -283,6 +282,9 @@ describe('buildAgentSystemPrompt', () => {
     expect(withWeb).toContain(
       'an independent, authorized service and there is no global network failure',
     );
+    expect(withWeb).toContain(
+      'If a web_fetch error is limited to a target URL, do not retry that URL; other URLs may still be fetched.',
+    );
     expect(withMcp).not.toContain('## Web Research');
     expect(withMcp).not.toContain('## Web Citations');
   });
@@ -364,7 +366,8 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(prompt).toContain('Use Office tools for Office packages');
     expect(prompt).toContain('inspect kind "structure", check kind "check"');
-    expect(prompt).not.toContain('`create_workbook`');
+    expect(prompt).not.toContain('create_workbook');
+    expect(prompt).not.toContain('verification.status');
     expect(prompt).not.toContain('Inspect/read before editing');
     expect(prompt).not.toContain('run_office_script');
     const scripted = buildAgentSystemPrompt({
@@ -372,13 +375,18 @@ describe('buildAgentSystemPrompt', () => {
       appLanguage: 'en-US',
       tools: [tool('create_workbook'), tool('run_office_script')],
     });
+    expect(scripted).toContain('`create_workbook`');
     expect(scripted).toContain('`run_office_script`');
     expect(scripted).toContain('custom slide layouts, editable charts');
+    expect(scripted).toContain('same-sheet numeric SUM cells');
+    expect(scripted).toContain('verification.status "passed"');
     const editing = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
       tools: [tool('edit_document'), tool('inspect_office_file'), tool('read_office_content')],
     });
+    expect(editing).not.toContain('create_workbook');
+    expect(editing).not.toContain('verification.status');
     expect(editing).toContain('NEW copy');
     expect(editing).toContain('do not reconstruct it from AnyDoc text/IR');
     expect(editing).toContain('read and compare current content with the excerpt before editing');
@@ -419,6 +427,373 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('<agent_instructions>\nKeep the answer brief.\n</agent_instructions>');
   });
 
+  test.each(['zh-CN', 'en-US'] as const)(
+    'keeps exact legacy names and defers application guidance in %s',
+    (appLanguage) => {
+      const existing = [
+        'read_file',
+        'agent_update',
+        'list_installed_skills',
+        'find_skills',
+        'install_skill',
+        'desktop_dispatch_task',
+        'mini_app_pack',
+      ];
+      const { instructions, initialInstructions } = prepareAgentPrompt({
+        agentInstructions: '',
+        appLanguage,
+        tools: [
+          ...[...existing, 'usage_summary', 'model_list', 'usage_summary'].map((name) => ({
+            ...tool(name),
+            deferred: true,
+          })),
+          { ...tool('session_trash'), deferred: true, approval: 'deny' },
+          { ...mcpTool(), deferred: true },
+          tool('provider_list'),
+        ],
+        deferredMetaTools: ['subagent'],
+      });
+      expect(instructions).toContain(
+        existing.join(' ') + ' subagent\nCherry app tools\nusage_summary model_list\n',
+      );
+      expect(instructions).toContain(
+        '## tool_search\nAlways batch missing exact names (limit=count).',
+      );
+      expect(instructions).toContain('large independent/parallel tasks');
+      expect(instructions).toContain('## MiniApps');
+      expect(instructions).toContain('## Desktop Agent Delegation');
+      expect(instructions).toContain(
+        'If no Skill fits an ordinary task, continue with available tools.',
+      );
+      expect(instructions).toContain('mode=count');
+      expect(instructions).not.toMatch(
+        /session_trash|provider_list|mcp_server_1_lookup|Unpriced requests/,
+      );
+      expect(initialInstructions.find(({ key }) => key === 'application:usage')).toMatchObject({
+        whenOffered: ['usage_summary'],
+        text: expect.stringContaining('Unpriced requests'),
+      });
+      expect(
+        initialInstructions.find(({ key }) => key === 'application:models')?.whenOffered,
+      ).toEqual(['model_list']);
+    },
+  );
+
+  test('disambiguates saved Agent settings and shared file reads before compact discovery', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: ['agent_get', 'settings_get', 'read_file', 'library_read_file'].map((name) => ({
+        ...tool(name),
+        deferred: true,
+      })),
+    });
+    expect(instructions).toContain('only agent_get for saved Agent settings');
+    expect(instructions).toContain('workspace files by ID with read_file');
+    expect(instructions).not.toContain('out-of-scope files');
+    expect(initialInstructions).toContainEqual(
+      expect.objectContaining({
+        whenOffered: ['library_read_file'],
+        text: expect.stringContaining('load read_file'),
+      }),
+    );
+  });
+
+  test('puts session actions before message search without changing other names or adding filter rules up front', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'zh-CN',
+      tools: [
+        'history_search',
+        'read_file',
+        'history_read',
+        'session_list',
+        'session_restore',
+        'agent_get',
+        'provider_list',
+      ].map((name) => ({ ...tool(name), deferred: true })),
+    });
+    expect(instructions).toContain(
+      'read_file agent_get\nCherry app tools\nsession_list session_restore history_search history_read provider_list',
+    );
+    expect(instructions).not.toMatch(/enabled=|state=trash/);
+    expect(initialInstructions).toContainEqual(
+      expect.objectContaining({
+        whenOffered: ['provider_list'],
+        text: expect.stringMatching(/enabled=true.*enabled=false.*Omit enabled/),
+      }),
+    );
+    expect(initialInstructions).toContainEqual(
+      expect.objectContaining({
+        whenOffered: ['session_restore'],
+        text: expect.stringMatching(/session_list.*state=trash.*query.*title/),
+      }),
+    );
+  });
+
+  test('only supplies scope, filtering and comparison rules when their tools are offered', () => {
+    const names = [
+      'settings_get',
+      'agent_get',
+      'session_list',
+      'history_search',
+      'usage_summary',
+      'diff_files',
+    ];
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'zh-CN',
+      tools: names.map((name) => ({ ...tool(name), deferred: true })),
+    });
+    const rulesFor = (name: string) =>
+      initialInstructions
+        .filter(({ whenOffered }) => whenOffered?.includes(name))
+        .map(({ text }) => text)
+        .join('\n');
+    expect(instructions).not.toMatch(/role=user|metric=cost|left\/right order|expected\b/);
+    expect(rulesFor('agent_get')).not.toContain('expected');
+    expect(rulesFor('settings_get')).toContain('agent_get');
+    expect(rulesFor('settings_get')).toContain('expected with exactly the same keys as changes');
+    expect(rulesFor('history_search')).toContain('role=user');
+    expect(rulesFor('history_search')).toContain('role=assistant');
+    expect(rulesFor('history_search')).toContain('omit role');
+    expect(rulesFor('history_search')).toContain('"period":"yesterday","role":"user"}');
+    expect(rulesFor('history_search')).toContain('"period":"this_week","agent_id":"current"}');
+    expect(instructions).not.toContain('role=assistant');
+    expect(rulesFor('history_search')).toContain('session_list');
+    expect(rulesFor('session_list')).toContain('session_id=current');
+    expect(rulesFor('session_list')).not.toContain('role=user');
+    expect(rulesFor('usage_summary')).toContain('metric=cost');
+    expect(rulesFor('usage_summary')).toContain('limit=N');
+    expect(rulesFor('diff_files')).toContain('left/right order');
+  });
+
+  test('loaded application guidance never advertises a denied alternative', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        { ...tool('library_read_file'), deferred: true },
+        { ...tool('read_file'), deferred: true, approval: 'deny' },
+        { ...tool('history_search'), deferred: true },
+        { ...tool('settings_get'), deferred: true },
+        { ...tool('session_restore'), deferred: true },
+        { ...tool('session_list'), deferred: true, approval: 'deny' },
+        { ...tool('agent_get'), deferred: true, approval: 'deny' },
+      ],
+    });
+    expect(instructions).not.toMatch(/agent_get|session_list|\bread_file\b/);
+    expect(JSON.stringify(initialInstructions)).not.toMatch(/agent_get|session_list|\bread_file\b/);
+  });
+
+  test('the compact directory preserves the discovery budget with all application tools enabled', () => {
+    const existing = [
+      'read_file',
+      'write_file',
+      'agent_update',
+      'list_local_skills',
+      'list_installed_skills',
+      'find_skills',
+      'install_skill',
+    ];
+    const application = [...builtInToolsWithPromptRole('application')];
+    const sections = (names: string[]) => {
+      const { instructions } = prepareAgentPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: names.map((name) => ({ ...tool(name), deferred: true })),
+        deferredMetaTools: ['subagent'],
+      });
+      return instructions
+        .split(/\n(?=## )/)
+        .filter((text) =>
+          /^## (?:Tools On Demand|tool_search|Built-in Skill: find-skills|Installed Skill Library)\n/.test(
+            text,
+          ),
+        )
+        .map((text) => text.trim());
+    };
+    const before = sections(existing);
+    const after = sections([...existing, ...application]);
+    expect(before).toHaveLength(3);
+    expect(after).toHaveLength(3);
+    const names = after[0].split('Cherry app tools\n')[1]?.split('\n')[0]?.split(' ') ?? [];
+    expect([...names].sort()).toEqual([...application].sort());
+    expect(estimateTokenCount(names.join(' '))).toBeLessThanOrEqual(
+      estimateTokenCount(application.join(' ')),
+    );
+    expect(estimateTokenCount(after[0])).toBeLessThanOrEqual(estimateTokenCount(before[0]));
+    expect(estimateTokenCount(after.join('\n\n'))).toBeLessThan(
+      estimateTokenCount(before.join('\n\n')),
+    );
+
+    const withAlternatives = [...existing, 'agent_get', 'library_read_file'];
+    const guided = sections([...withAlternatives, ...application]);
+    expect(estimateTokenCount(guided.join('\n\n'))).toBeLessThan(
+      estimateTokenCount(sections(withAlternatives).join('\n\n')),
+    );
+  });
+
+  test('only hints at folder selection before binding, then discloses Linux instructions with the tool', () => {
+    const chat = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
+    expect(buildAgentSystemPrompt(chat)).not.toContain('local Linux');
+    const plain = buildAgentSystemPrompt({ ...chat, canSelectWorkspace: true });
+    expect(plain).toContain('select a folder');
+    expect(plain).not.toContain('run_workspace');
+    for (const restricted of [
+      { delegated: true },
+      { readOnly: true },
+      { mode: 'minimal' as const },
+    ]) {
+      expect(
+        buildAgentSystemPrompt({ ...chat, canSelectWorkspace: true, ...restricted }),
+      ).not.toContain('local Linux');
+    }
+    const linux = {
+      ...tool('run_workspace'),
+      executionContext: {
+        location: 'local',
+        scope: 'shared',
+        workingDirectory: '/data/project',
+      } as const,
+      description: 'Commands start in /data/project. No Cherry folder is mounted.',
+    };
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      ...chat,
+      tools: [{ ...linux, deferred: true }],
+    });
+    expect(instructions).toContain('Available on demand: run_workspace');
+    expect(instructions).toContain('local Linux');
+    expect(instructions).toContain('No Cherry folder is mounted');
+    expect(instructions).not.toContain('/data/project');
+    expect(initialInstructions).toContainEqual(
+      expect.objectContaining({
+        whenOffered: ['run_workspace'],
+        text: expect.stringContaining('/data/project'),
+      }),
+    );
+    const unlinked = buildAgentSystemPrompt({ ...chat, tools: [linux, tool('list_workspace')] });
+    expect(unlinked).toContain('/data/project');
+    expect(unlinked).not.toContain('this linked project');
+    expect(unlinked).toContain('No Cherry folder is mounted');
+    const mounted = prepareAgentPrompt({
+      ...chat,
+      tools: [
+        {
+          ...linux,
+          executionContext: { location: 'local', scope: 'project', workingDirectory: '/workspace' },
+          deferred: true,
+          description: 'Commands start in /workspace. Use published.files for newly saved files.',
+        },
+      ],
+    });
+    expect(mounted.instructions).toContain('Default to `run_workspace` for this linked project');
+    expect(mounted.instructions).not.toContain('workspace=write');
+    expect(mounted.instructions).toContain('named package alone needs no file listing');
+    const guidance = mounted.initialInstructions.find(
+      (item) => item.key === 'workspace:guidance',
+    )?.text;
+    expect(guidance).toContain('start in /workspace');
+    expect(guidance).not.toContain('Check what is installed');
+    expect(guidance).toContain('directly require or import the package');
+    expect(guidance).toContain('Skip preliminary directory or version probes');
+    expect(guidance).toContain('Do not repeat successful checks');
+    const standalone = prepareAgentPrompt({
+      ...chat,
+      canSelectWorkspace: true,
+      tools: [{ ...linux, deferred: true, inputSchema: { properties: { action: {}, args: {} } } }],
+    });
+    expect(standalone.instructions).not.toContain('select a folder');
+    expect(
+      standalone.initialInstructions.find((item) => item.key === 'workspace:guidance')?.text,
+    ).toContain('No Cherry folder is mounted');
+    expect(guidance).not.toContain('workspace=write');
+    expect(guidance).toContain('published.files');
+    expect(guidance).not.toContain('pass exact revisions');
+    expect(
+      buildAgentSystemPrompt({ ...chat, tools: [{ ...linux, approval: 'deny' }] }),
+    ).not.toContain('local Linux');
+  });
+
+  test('routes a linked project directly and keeps remote discovery separate', () => {
+    const chat = { agentInstructions: '', appLanguage: 'en-US' } as const;
+    const local = {
+      ...tool('run_workspace'),
+      executionContext: {
+        location: 'local',
+        scope: 'project',
+        workingDirectory: '/workspace',
+      } as const,
+      description: 'Commands start in /workspace. Use published.files.',
+    };
+    const folder = tool('list_workspace');
+    const direct = prepareAgentPrompt({
+      ...chat,
+      tools: [folder, local, { ...tool('ssh_list_connections'), deferred: true }],
+    });
+    expect(direct.instructions).toContain('Default to `run_workspace`');
+    expect(direct.instructions).toContain('directly require or import');
+    expect(direct.instructions).toContain('Skip preliminary directory or version probes');
+    expect(direct.instructions).toContain('only for remote');
+    expect(direct.instructions).not.toContain('published.files');
+    expect(direct.instructions).not.toContain('ssh_execute');
+    expect(direct.instructions).not.toMatch(/Available on demand:.*run_workspace/);
+    expect(direct.initialInstructions.some((item) => item.key === 'workspace:guidance')).toBe(
+      false,
+    );
+
+    const remote = {
+      ...tool('ssh_execute'),
+      executionContext: { location: 'remote', scope: 'server' } as const,
+    };
+    const both = buildAgentSystemPrompt({ ...chat, tools: [folder, local, remote] });
+    expect(both).toContain('Default to `run_workspace`');
+    expect(both).toContain('`ssh_execute` only for remote');
+    expect(both).toContain('Never switch');
+    const remoteOnly = buildAgentSystemPrompt({ ...chat, tools: [remote] });
+    expect(remoteOnly).toContain('`ssh_execute` only for remote');
+    expect(remoteOnly).not.toContain('run_workspace');
+    const localOnly = buildAgentSystemPrompt({
+      ...chat,
+      tools: [folder, local, { ...remote, approval: 'deny' }],
+    });
+    expect(localOnly).not.toContain('ssh_execute');
+    const unavailable = buildAgentSystemPrompt({
+      ...chat,
+      tools: [folder, { ...local, approval: 'deny' }, remote],
+    });
+    expect(unavailable).toContain('Local Linux execution is unavailable');
+    expect(unavailable).not.toContain('run_workspace');
+    expect(unavailable).not.toContain('select a folder');
+  });
+
+  test.each([true, false])('routes by execution context when deferred is %s', (deferred) => {
+    const project = {
+      location: 'local',
+      scope: 'project',
+      workingDirectory: '/workspace',
+    } as const;
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      canSelectWorkspace: true,
+      tools: [
+        { ...mcpTool(), executionContext: project },
+        { ...tool('local_command', 'on_phone'), deferred, executionContext: project },
+        {
+          ...tool('remote_command', 'on_server'),
+          deferred,
+          executionContext: { location: 'remote', scope: 'server' },
+        },
+      ],
+    });
+    expect(prompt).toContain('Default to `on_phone` for this linked project');
+    expect(prompt).toContain('`on_server` only for remote');
+    expect(prompt).not.toContain('select a folder');
+    expect(prompt).not.toContain('run_workspace');
+    expect(prompt).not.toContain('ssh_execute');
+  });
+
   test('names deferred built-in and runtime meta-tools for tool_search without denied or MCP names', () => {
     const prompt = buildAgentSystemPrompt({
       agentInstructions: '',
@@ -439,7 +814,7 @@ describe('buildAgentSystemPrompt', () => {
       'Available on demand: health_query_data agent_update read_file write_file subagent list_subagents.',
     );
     expect(prompt).toContain(
-      'call `tool_search` once with exact names and `limit` equal to their count',
+      'call `tool_search` once with exact names (even for non-English requests) and `limit` equal to their count',
     );
     expect(prompt).toContain(
       'For substantial independent or parallel tasks, load `subagent` (management tools auto-load on start).',
@@ -453,6 +828,55 @@ describe('buildAgentSystemPrompt', () => {
         tools: [tool('calendar_list_events')],
       }),
     ).not.toContain('## Tools On Demand');
+  });
+
+  test('keeps pre-trigger cues for deferred MiniApp, desktop delegation, and find-skills while gating non-duplicated execution guides on whenOffered', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('ask_user_question'),
+        { ...tool('mini_app_pack'), deferred: true },
+        { ...tool('mini_app_read'), deferred: true },
+        { ...tool('desktop_list_devices'), deferred: true },
+        { ...tool('desktop_dispatch_task'), deferred: true },
+        { ...tool('find_skills'), deferred: true },
+        { ...tool('install_skill'), deferred: true },
+      ],
+    });
+    // Pre-trigger decision cues stay visible on Turn 1.
+    expect(instructions).toContain('## MiniApps');
+    expect(instructions).toContain('`ask_user_question`');
+    expect(instructions).not.toContain('./icon.svg');
+    expect(instructions).toContain('## Desktop Agent Delegation');
+    expect(instructions).toContain('wait for the user to agree before loading `desktop_*`');
+    expect(instructions).not.toContain('desktop_read_session');
+    expect(instructions).toContain('## Built-in Skill: find-skills');
+    expect(instructions).toContain(
+      'If no Skill fits an ordinary task, continue with available tools',
+    );
+    expect(instructions).not.toContain('Saved scripts grant no interpreter');
+
+    // Full operational manuals remain gated via whenOffered without repeating Turn 1 decision rules.
+    const miniApp = initialInstructions.find(({ key }) => key === 'mini-app:guidance');
+    const desktop = initialInstructions.find(({ key }) => key === 'desktop:guidance');
+    const findSkills = initialInstructions.find(({ key }) => key === 'find-skills:guidance');
+    expect(miniApp).toMatchObject({
+      whenOffered: ['mini_app_pack'],
+      text: expect.stringContaining('./icon.svg'),
+    });
+    expect(miniApp?.text).not.toContain('offer two options');
+    expect(miniApp?.text).not.toContain('tool_search');
+    expect(desktop).toMatchObject({
+      whenOffered: ['desktop_list_devices', 'desktop_dispatch_task'],
+      text: expect.stringContaining('desktop_read_session'),
+    });
+    expect(desktop?.text).not.toContain('Handle ordinary mobile tasks directly');
+    expect(findSkills).toMatchObject({
+      whenOffered: ['find_skills', 'install_skill'],
+      text: expect.stringContaining('Saved scripts grant no interpreter'),
+    });
+    expect(findSkills?.text).not.toContain('If no Skill fits an ordinary task');
   });
 
   test('uses compact Managed Files guidance and omits attachment/search prose when core file tools are deferred', () => {
@@ -473,6 +897,43 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).not.toContain('Line numbers are display prefixes only.');
     expect(prompt).not.toContain('draft_updated');
     expect(prompt).not.toContain('Use Office tools for Office packages');
+    expect(prompt).not.toContain('process_pdf');
+  });
+
+  test('adds the image-to-PDF routing hint in Managed Files only when process_pdf is available and active', () => {
+    const withPdfAndImage = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('write_file'),
+        { ...tool('process_pdf'), deferred: true },
+        { ...tool('process_image'), deferred: true },
+      ],
+    });
+    expect(withPdfAndImage).toContain(
+      'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF, and `process_image` to resize, crop, stack or watermark images.',
+    );
+
+    const withPdfOnly = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('write_file'), { ...tool('process_pdf'), deferred: true }],
+    });
+    expect(withPdfOnly).toContain(
+      'Use `process_pdf` (`operation: "images"`) to convert JPG/PNG images to PDF.',
+    );
+    expect(withPdfOnly).not.toContain('process_image');
+
+    const withDeniedPdf = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('write_file'),
+        { ...tool('process_pdf'), deferred: true, approval: 'deny' },
+        { ...tool('process_image'), deferred: true },
+      ],
+    });
+    expect(withDeniedPdf).not.toContain('process_pdf');
   });
 
   test('states the create-skill workflow only when the user selected it', () => {
@@ -502,6 +963,7 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(linked).toContain('## Workspace');
     expect(linked).toContain('list or search it first');
+    expect(linked).toContain('unknown folder contents');
     expect(
       buildAgentSystemPrompt({
         agentInstructions: '',
@@ -599,18 +1061,27 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
     const parameters = Object.entries(props.shape).map(([key, param]) =>
       param.isOptional() ? key + '?' : key,
     );
-    expect(generativeUIPrompt).toContain(`\n${name}(${parameters.join(',')}) — ${description}`);
+    const line = generativeUIPrompt.split('\n').find((row) => row.startsWith(name + '('));
+    expect(line).toContain(') — ' + description);
+    for (const argument of parameters) expect(line).toContain(argument);
   }
   for (const source of [
     cardExamples.comparisonTrend,
     cardExamples.budget,
     cardExamples.comparison,
+    cardExamples.shortlist,
+    cardExamples.sales,
+    cardExamples.inventory,
     cardExamples.preferences,
   ]) {
     expect(generativeUIPrompt).toContain(['```openui-lang', source, '```'].join('\n'));
   }
   expect(generativeUIPrompt).not.toContain(cardExamples.trend);
   expect(generativeUIPrompt).toContain('No automatic submit');
+  expect(generativeUIPrompt).toContain('DateRange(label: string, value: $binding<string>)');
+  expect(generativeUIPrompt).toContain('Only visible fields');
+  expect(generativeUIPrompt).toContain('complete standalone card');
+  expect(generativeUIPrompt).not.toContain('changed assignments');
   expect(generativeUIPrompt).not.toMatch(
     /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,
   );

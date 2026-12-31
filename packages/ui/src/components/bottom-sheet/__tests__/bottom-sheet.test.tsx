@@ -1,4 +1,9 @@
 import { ModalBottomSheet } from '@swmansion/react-native-bottom-sheet';
+import {
+  OverlayNavigationProvider,
+  useOverlayNavigation,
+} from '@ui/components/portal/overlay-navigation';
+import { haptics } from '@ui/haptics';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import {
   AppState,
@@ -13,11 +18,9 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { useResolveClassNames } from 'uniwind';
 
 import { BottomSheet, BottomSheetBoundsProvider } from '..';
-import { haptics } from '../../../haptics';
-import { OverlayNavigationProvider, useOverlayNavigation } from '../../portal/overlay-navigation';
 import { useIsInsideBottomSheet } from '../sheet-presentation-context';
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: { selection: jest.fn(), threshold: jest.fn() },
 }));
 
@@ -40,7 +43,6 @@ jest.mock('@swmansion/react-native-bottom-sheet', () => {
       mockBottomSheetIndices.push(props.index);
       return <View>{props.children}</View>;
     },
-    programmatic: (value: number) => ({ programmatic: true, value }),
   };
 });
 
@@ -151,6 +153,42 @@ describe('BottomSheet', () => {
     animationFrameSpy.mockRestore();
     cancelAnimationFrameSpy.mockRestore();
     backHandlerSpy.mockRestore();
+  });
+
+  test('keeps loading and loaded content under the same native parent through dismissal', () => {
+    const sheet = (loaded: boolean, open = true) => (
+      <BottomSheet
+        avoidKeyboard
+        bodyInset="none"
+        onClose={jest.fn()}
+        open={open}
+        sizes={['medium', 'full']}
+      >
+        <Text testID="search">Search</Text>
+        {loaded ? (
+          <>
+            <Text testID="choices">Models</Text>
+            <Text testID="rail">Index</Text>
+          </>
+        ) : (
+          <Text testID="loading">Loading</Text>
+        )}
+      </BottomSheet>
+    );
+    const parent = (testID: string) => renderer!.root.findByProps({ testID }).parent!;
+    act(() => {
+      renderer = create(sheet(false));
+    });
+    const body = parent('loading');
+    expect(body.props.collapsable).toBe(false);
+    act(() => renderer!.update(sheet(true)));
+    expect(parent('choices')).toBe(body);
+    expect(parent('rail')).toBe(body);
+    act(() => renderer!.update(sheet(false)));
+    expect(parent('loading')).toBe(body);
+    act(() => renderer!.update(sheet(true, false)));
+    expect(parent('rail')).toBe(body);
+    expect(mockBottomSheetProps.index).toBe(0);
   });
 
   test('navigation waits for sheet settlement and owner closure', async () => {
@@ -308,7 +346,7 @@ describe('BottomSheet', () => {
     });
 
     // A window-level native overlay detaches controls from their view controller on iOS.
-    expect(mockBottomSheetProps.nativeOverlay).toBe(false);
+    expect(mockBottomSheetProps.windowOverlay).toBe(false);
   });
 
   test('does not report a controlled close as a user dismissal', () => {
@@ -362,6 +400,7 @@ describe('BottomSheet', () => {
       programmatic: true,
       value: 0,
     });
+    expect(mockBottomSheetProps.onCloseRequest).toBeUndefined();
 
     act(() => {
       expect(mockHardwareBackPress?.()).toBe(true);
@@ -475,6 +514,13 @@ describe('BottomSheet', () => {
     });
 
     expect(onBack).toHaveBeenCalledTimes(1);
+    expect(mockBottomSheetProps.index).toBe(1);
+
+    // Native Android Back / scrim close requests also route to the second-level back action.
+    act(() => {
+      (mockBottomSheetProps.onCloseRequest as (() => void) | undefined)?.();
+    });
+    expect(onBack).toHaveBeenCalledTimes(2);
     expect(mockBottomSheetProps.index).toBe(1);
   });
 
@@ -657,7 +703,7 @@ describe('BottomSheet', () => {
     });
 
     const [, minimum, maximum] = mockBottomSheetProps.detents as number[];
-    expect(mockBottomSheetProps.disableScrollableNegotiation).toBe(true);
+    expect(mockBottomSheetProps.scrollCoordination).toBe('none');
     expect(mockBottomSheetProps.surface).toBeUndefined();
     const footerStyle = mockAnimatedStyleFactories.at(-1)!;
     expect(footerStyle()).toEqual({ transform: [{ translateY: minimum - maximum }] });
@@ -691,7 +737,7 @@ describe('BottomSheet', () => {
     });
     act(() => renderer!.root.findByType(ScrollView).props.onContentSizeChange(320, 200));
     expect(mockBottomSheetProps.detents).toEqual([0, 200 + 32 + 34]);
-    expect(mockBottomSheetProps.disableScrollableNegotiation).toBe(false);
+    expect(mockBottomSheetProps.scrollCoordination).toBeUndefined();
     expect(mockBottomSheetProps.surface).toBeUndefined();
     expect(renderer!.root.findAllByType(Text).some((node) => node.props.children === 'Tools')).toBe(
       false,
@@ -754,7 +800,7 @@ describe('BottomSheet', () => {
 
     const footerStyle = mockAnimatedStyleFactories.at(-1)!;
     const detents = mockBottomSheetProps.detents as number[];
-    expect(mockBottomSheetProps.disableScrollableNegotiation).toBe(true);
+    expect(mockBottomSheetProps.scrollCoordination).toBe('none');
     expect(mockBottomSheetProps.surface).toBeUndefined();
     expect(footerStyle()).toEqual({ transform: [{ translateY: detents[1] - detents[2] }] });
     expect(detents[1]).toBeLessThan(detents[2]);
@@ -781,7 +827,7 @@ describe('BottomSheet', () => {
     });
 
     const [, mediumHeight, fullHeight] = mockBottomSheetProps.detents as number[];
-    expect(mockBottomSheetProps.disableScrollableNegotiation).toBe(true);
+    expect(mockBottomSheetProps.scrollCoordination).toBe('none');
     expect(mockBottomSheetProps.onPositionChange).toBeUndefined();
     const bodyHeight = () => {
       const card = renderer!.root

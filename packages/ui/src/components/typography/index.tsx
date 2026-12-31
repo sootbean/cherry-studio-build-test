@@ -1,7 +1,7 @@
+import { cn } from '@ui/utils/cn';
 import type { ComponentPropsWithRef } from 'react';
 import { Text } from 'react-native';
 
-import { cn } from '../../utils';
 import { tones } from './tones';
 
 const emphasisClasses = {

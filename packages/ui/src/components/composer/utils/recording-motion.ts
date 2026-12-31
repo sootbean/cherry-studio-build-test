@@ -1,11 +1,10 @@
+import { duration, easing, spring } from '@ui/motion/tokens';
 import {
   type EntryExitAnimationFunction,
   ReduceMotion,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-
-import { duration, easing, spring } from '../../../motion';
 
 const swapTiming = {
   duration: duration.fast,

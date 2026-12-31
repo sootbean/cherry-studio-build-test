@@ -6,8 +6,6 @@
   "author": "Cherry Studio",
   "license": "AGPL-3.0-only",
   "private": true,
-  "main": "src/index.ts",
-  "types": "src/index.ts",
   "sideEffects": false,
   "codegenConfig": {
     "name": "CherryStudioUISpec",
@@ -21,17 +19,12 @@
     "icons:generate": "tsx src/scripts/generate-icons.ts",
     "icons:generate:webp": "tsx src/scripts/generate-icons.ts",
     "icons:generate:general": "tsx src/scripts/generate-icons.ts --type=general",
+    "icons:generate:launchpad": "tsx src/scripts/generate-icons.ts --type=launchpad",
     "icons:generate:models": "tsx src/scripts/generate-icons.ts --type=models",
     "provider-icons:generate": "tsx src/scripts/generate-icons.ts --type=providers",
     "native:codegen": "nitrogen"
   },
   "exports": {
-    ".": {
-      "types": "./src/index.ts",
-      "react-native": "./src/index.ts",
-      "import": "./src/index.ts",
-      "default": "./src/index.ts"
-    },
     "./components": {
       "types": "./src/components/index.ts",
       "react-native": "./src/components/index.ts",
@@ -122,6 +115,12 @@
       "import": "./src/icons-webp/general/index.ts",
       "default": "./src/icons-webp/general/index.ts"
     },
+    "./icons/launchpad": {
+      "types": "./src/icons-webp/launchpad/index.ts",
+      "react-native": "./src/icons-webp/launchpad/index.ts",
+      "import": "./src/icons-webp/launchpad/index.ts",
+      "default": "./src/icons-webp/launchpad/index.ts"
+    },
     "./icons/models": {
       "types": "./src/icons-webp/models/index.ts",
       "react-native": "./src/icons-webp/models/index.ts",
@@ -176,6 +175,6 @@
     "react-native-svg": "*"
   },
   "devDependencies": {
-    "nitrogen": "0.36.4"
+    "nitrogen": "0.37.2"
   }
 }

@@ -23,6 +23,10 @@ jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { fast: 1 },
   easing: { settle: undefined },
 }));
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
+  duration: { fast: 1 },
+  easing: { settle: undefined },
+}));
 let mockSidebarPresence = 'open';
 jest.mock('../hooks/useSidebarPresence', () => ({
   useSidebarPresence: () => mockSidebarPresence,
@@ -63,12 +67,10 @@ function Probe() {
 }
 
 function createCatalog() {
-  const remove = jest.fn(
-    async (_sessionId: string): Promise<OperationOutcome<void>> => ({
-      state: 'applied',
-      value: undefined,
-    }),
-  );
+  const remove = jest.fn(async (_sessionId: string): Promise<OperationOutcome<void>> => ({
+    state: 'applied',
+    value: undefined,
+  }));
   const source: ConversationSource = {
     ref: { kind: 'local' },
     scope: 'local' as ConversationSource['scope'],

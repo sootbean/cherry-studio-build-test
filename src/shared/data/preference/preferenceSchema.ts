@@ -18,9 +18,14 @@ import {
 } from '@/shared/contracts/fileAttachment';
 import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
 import {
-  DEFAULT_DEEPSEEK_SPEECH_VOICE,
   DEFAULT_SPEECH_PLAYBACK_RATE,
-  type DeepseekSpeechVoiceId,
+  DEFAULT_TRANSCRIPTION_ENGINE,
+  SPEECH_ENGINES,
+  isSpeechVoiceId,
+  type SpeechEngineId,
+  type SpeechVoicePreference,
+  speechVoicePreference,
+  VOICE_ENGINE_DEFINITIONS,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
   type SpeechPlaybackRate,
   type VoiceEngineId,
@@ -95,7 +100,47 @@ export type EnterpriseDefaultModels = Pick<
   (typeof ENTERPRISE_DEFAULT_MODEL_KEYS)[number]
 >;
 
-export interface PreferenceSchema {
+type SpeechDefinitions = typeof VOICE_ENGINE_DEFINITIONS;
+type SpeechPreferences = {
+  [E in SpeechEngineId as SpeechVoicePreference<E>]: SpeechDefinitions[E] extends {
+    voices: readonly { id: infer Id extends string }[];
+  }
+    ? Id
+    : string;
+};
+
+// A single catalog pass keeps persisted keys, defaults, validation and restore policy together.
+function createSpeechPreferences() {
+  const defaults: Record<string, string> = {};
+  const lifecycle: Record<string, PreferenceLifecycle> = {};
+  const normalizers: Record<string, (value: unknown) => string> = {};
+  for (const engine of SPEECH_ENGINES) {
+    const key = speechVoicePreference(engine);
+    const definition = VOICE_ENGINE_DEFINITIONS[engine];
+    const fallback = definition.setup === 'system' ? '' : definition.voices[0].id;
+    defaults[key] = fallback;
+    lifecycle[key] = {
+      inherit: 'never',
+      restore: definition.setup === 'provider' ? 'portable' : 'keepDeviceValue',
+    };
+    normalizers[key] = (value) => (isSpeechVoiceId(engine, value) ? value : fallback);
+  }
+  return { defaults, lifecycle, normalizers } as {
+    defaults: SpeechPreferences;
+    lifecycle: {
+      [E in SpeechEngineId as SpeechVoicePreference<E>]: {
+        inherit: 'never';
+        restore: SpeechDefinitions[E]['setup'] extends 'provider' ? 'portable' : 'keepDeviceValue';
+      };
+    };
+    normalizers: { [K in keyof SpeechPreferences]: (value: unknown) => SpeechPreferences[K] };
+  };
+}
+
+const speechPreferences = createSpeechPreferences();
+export const SPEECH_VOICE_NORMALIZERS = speechPreferences.normalizers;
+
+export interface PreferenceSchema extends SpeechPreferences {
   /** Device-local opt-in to foreground shake detection and feedback screenshots. */
   'app.feedback.shake_enabled': boolean;
   'app.feedback.shake_hint_decision': 'unseen' | 'accepted' | 'ignored';
@@ -141,9 +186,14 @@ export interface PreferenceSchema {
   'app.background_audio.consent': boolean | null;
   /** Allows iOS to continue explicitly started tasks on this device. */
   'app.ios_continued_processing.enabled': boolean;
+  'app.android_background_service.enabled': boolean;
 
-  /** iOS presentation only; unfinished conversation execution is always protected. */
+  /** Cherry Live Activities on iOS, independent of system progress and notification delivery. */
   'chat.background_reply.enabled': boolean;
+  'chat.notifications.enabled': boolean;
+  'chat.notification_sound.enabled': boolean;
+  'chat.decision_notifications.enabled': boolean;
+  'chat.failure_notifications.enabled': boolean;
   'chat.completion_notifications.enabled': boolean;
   'chat.multi_model.cards_enabled': boolean;
   'chat.process.auto_collapse': boolean;
@@ -167,18 +217,15 @@ export interface PreferenceSchema {
   'feature.voice.dictation_engine': VoiceEngineId | null;
   /** Null follows the app language. */
   'feature.voice.dictation_language': LanguageVarious | null;
-  /** Null uses the first engine this device supports. */
+  /** Null uses system speech. Cloud speech requires an explicit choice. */
   'feature.voice.speech_engine': VoiceEngineId | null;
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: SpeechPlaybackRate;
   /** Device-local background read-aloud toggle; migrated once from legacy audio consent on upgrade. */
   'feature.voice.background_reading': boolean;
-  /** Audio files use SenseVoice unless the user selects the system's offline recognizer. */
+  /** Audio files default to SenseVoice independently of the microphone selection. */
   'feature.voice.transcription_engine': VoiceEngineId;
   /** Null follows the app language; independent of microphone dictation. */
   'feature.voice.transcription_language': LanguageVarious | null;
-  /** Empty uses the system default voice for the app language. */
-  'feature.voice.system_voice': string;
-  'feature.voice.deepseek_voice': DeepseekSpeechVoiceId;
 
   'file.document_parser.mode': DocumentParserMode;
   'file.ocr.engine': OcrEngine;
@@ -219,8 +266,13 @@ export const PreferenceDefaults = {
   'app.background_run_guidance.seen': false,
   'app.background_audio.consent': null,
   'app.ios_continued_processing.enabled': true,
+  'app.android_background_service.enabled': true,
 
   'chat.background_reply.enabled': true,
+  'chat.notifications.enabled': true,
+  'chat.notification_sound.enabled': true,
+  'chat.decision_notifications.enabled': true,
+  'chat.failure_notifications.enabled': true,
   'chat.completion_notifications.enabled': true,
   'chat.multi_model.cards_enabled': true,
   'chat.process.auto_collapse': true,
@@ -245,9 +297,8 @@ export const PreferenceDefaults = {
   'feature.voice.speech_engine': null,
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: DEFAULT_SPEECH_PLAYBACK_RATE,
   'feature.voice.background_reading': false,
-  'feature.voice.system_voice': '',
-  'feature.voice.deepseek_voice': DEFAULT_DEEPSEEK_SPEECH_VOICE,
-  'feature.voice.transcription_engine': 'sensevoice',
+  ...speechPreferences.defaults,
+  'feature.voice.transcription_engine': DEFAULT_TRANSCRIPTION_ENGINE,
   'feature.voice.transcription_language': null,
 
   'file.document_parser.mode': DEFAULT_DOCUMENT_PARSER_MODE,
@@ -296,8 +347,13 @@ export const PREFERENCE_LIFECYCLE = {
   'app.background_run_guidance.seen': { inherit: 'copy', restore: 'keepDeviceValue' },
   'app.background_audio.consent': { inherit: 'never', restore: 'keepDeviceValue' },
   'app.ios_continued_processing.enabled': { inherit: 'never', restore: 'keepDeviceValue' },
+  'app.android_background_service.enabled': { inherit: 'never', restore: 'keepDeviceValue' },
 
   'chat.background_reply.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.notifications.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.notification_sound.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.decision_notifications.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.failure_notifications.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
   'chat.completion_notifications.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
   'chat.multi_model.cards_enabled': { inherit: 'never', restore: 'portable' },
   'chat.process.auto_collapse': { inherit: 'never', restore: 'portable' },
@@ -324,8 +380,7 @@ export const PREFERENCE_LIFECYCLE = {
   'feature.voice.background_reading': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.transcription_engine': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.transcription_language': { inherit: 'never', restore: 'portable' },
-  'feature.voice.system_voice': { inherit: 'never', restore: 'keepDeviceValue' },
-  'feature.voice.deepseek_voice': { inherit: 'never', restore: 'portable' },
+  ...speechPreferences.lifecycle,
 
   'file.document_parser.mode': { inherit: 'normalize', restore: 'portable' },
   'file.ocr.engine': { inherit: 'never', restore: 'portable' },

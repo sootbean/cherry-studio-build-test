@@ -1,15 +1,15 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
+import { Button } from '@ui/components/button';
+import { DisclosureChevron, DisclosureContent } from '@ui/components/disclosure';
+import { Slider } from '@ui/components/slider';
+import { Stepper, type StepperProps } from '@ui/components/slider/stepper';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { Inline } from '@ui/layout/content-stack';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
-import { Inline } from '../../../layout/content-stack';
-import { Button } from '../../button';
-import { DisclosureChevron, DisclosureContent } from '../../disclosure';
-import { Slider } from '../../slider';
-import { Stepper, type StepperProps } from '../../slider/stepper';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 import { isInlineStepperRange } from '../range';
 
 const formSpacing = {
@@ -175,14 +175,14 @@ export function Hint({
       <Typography.Caption fit="compress">{label}</Typography.Caption>
       <Pressable
         accessibilityRole="button"
-        className="min-h-8 flex-row items-center gap-1 rounded-full bg-secondary px-2.5 active:opacity-70"
+        className="min-h-8 justify-center rounded-full bg-secondary px-2.5 active:opacity-70"
+        hitSlop={8}
         onPress={onPress}
         testID={testID}
       >
         <Typography.Caption emphasis="medium" tone="default">
           {actionLabel}
         </Typography.Caption>
-        <Glyph icon={ChevronRightIcon} size="indicator" tone="muted" fixed />
       </Pressable>
     </View>
   );

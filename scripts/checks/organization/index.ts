@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, sep } from 'node:path';
 
+import {
+  EXPLICIT_CONTRACT_SOURCE_PATHS,
+  EXPLICIT_NON_IMPORT_TEST_PATHS,
+} from '../../changedChecks.ts';
+import {
+  cherryUiKeyboardLayoutPrimitives,
+  cherryUiLayoutClipPrimitives,
+} from '../../oxlint/motionExemptions.ts';
 import { checkModuleEntries, checkValueCycles } from './modules.ts';
 
 const jestAliasExemptions = new Set([
@@ -11,7 +19,6 @@ const jestAliasExemptions = new Set([
   // Jest uses workspace package exports, including the UI's explicit subpath overrides.
   '@cherrystudio/app-icons',
   '@cherrystudio/app-icons/*',
-  '@cherrystudio/ui',
   '@cherrystudio/ui/*',
 ]);
 
@@ -103,3 +110,26 @@ for (const root of collections) {
   if (process.argv.includes('--list'))
     console.log(root + ' (' + owners.length + ')\n  ' + owners.join(', '));
 }
+
+const missingContractSources = EXPLICIT_CONTRACT_SOURCE_PATHS.filter((file) => !existsSync(file));
+assert.deepEqual(
+  missingContractSources,
+  [],
+  'Missing source files referenced in scripts/changedChecks.ts',
+);
+
+const missingContractTests = EXPLICIT_NON_IMPORT_TEST_PATHS.filter((file) => !existsSync(file));
+assert.deepEqual(
+  missingContractTests,
+  [],
+  'Missing test files referenced in scripts/changedChecks.ts',
+);
+
+const missingMotionExemptions = [
+  ...new Set([...cherryUiLayoutClipPrimitives, ...cherryUiKeyboardLayoutPrimitives]),
+].filter((file) => !existsSync(file));
+assert.deepEqual(
+  missingMotionExemptions,
+  [],
+  'Missing files referenced in scripts/oxlint/cherryUiConfig.mts motion exemptions',
+);

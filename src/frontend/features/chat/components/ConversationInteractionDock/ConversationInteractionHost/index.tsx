@@ -6,6 +6,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { ConversationFrame } from '@cherrystudio/ui/layout';
 import {
+  Activity,
   type ComponentProps,
   memo,
   type ReactNode,
@@ -27,20 +28,21 @@ import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/compon
 import { useQuery } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
-import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
+import { mcpServerPaths } from '@/shared/data/api/mcpServerPaths';
 
 import type { FormSubmission } from '../../RemoteInteractionSheet/useRemoteInteractionForm';
-import type { ToolApprovalRespondInput } from '../../ToolApprovalContent';
+import type { PendingToolApproval, ToolApprovalRespondInput } from '../../ToolApprovalContent';
 import type {
   QuestionFormAnswer,
   QuestionFormQuestion,
   UserQuestionFormProps,
 } from '../../UserQuestionSheet/useUserQuestionForm';
-import { isQuestionInteractionForm } from '../dockPresentation';
+import { formatCollapsedToolApprovalTitle, isQuestionInteractionForm } from '../dockPresentation';
 import { CollapsedInteractionBar, DockHeader } from '../InteractionDockContent';
 import { LocalApprovalDock } from '../LocalApprovalDock';
 import { LocalQuestionDock } from '../LocalQuestionDock';
 import { RemoteInteractionDock } from '../RemoteInteractionDock';
+import { ServiceSetupDock } from '../ServiceSetupDock';
 
 type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 'interactions'> & {
   failedInteractionResponses?: Readonly<Record<string, string>>;
@@ -337,6 +339,12 @@ function ActiveConversationInteractionOverlay({
   const questionInput = useConversationResourceValue(questionInteraction?.input, retired);
 
   const healthDataSharing = approvalInteraction?.healthDataSharing;
+  const localMcp = approvalInteraction?.localMcp;
+  const serverId = localMcp?.serverId;
+  const server = useQuery(mcpServerPaths.byId, {
+    enabled: !!serverId && !retired,
+    params: { id: serverId ?? '' },
+  });
   const recipient = useQuery('/providers/:id', {
     enabled: Boolean(healthDataSharing?.providerId) && !retired,
     params: { id: healthDataSharing?.providerId ?? '' },
@@ -559,11 +567,17 @@ function ActiveConversationInteractionOverlay({
     approvalInput.isSuccess;
   const canApproveLocal = !healthDataSharing || Boolean(recipient.data);
 
-  const handleLocalApprovalRespond = async ({ approvalId, approved }: ToolApprovalRespondInput) => {
+  const handleLocalApprovalRespond = async ({
+    approvalId,
+    approved,
+    rememberForSession,
+  }: ToolApprovalRespondInput) => {
     if (!canRespondApproval || approvalInteraction?.id !== approvalId) return;
-    const result = await approvalInteraction.respond!.execute({
-      kind: approved ? 'approve' : 'deny',
-    });
+    const result = await approvalInteraction.respond!.execute(
+      approved
+        ? { kind: 'approve', ...(rememberForSession ? { rememberForSession } : {}) }
+        : { kind: 'deny' },
+    );
     if (result.state === 'pending') {
       const key = interactionKeyOf(approvalInteraction) ?? approvalInteraction.id;
       setPendingSubmission({
@@ -628,13 +642,26 @@ function ActiveConversationInteractionOverlay({
     remoteForm.fields[0].kind === 'select'
       ? remoteForm.fields[0]
       : undefined;
-  const localApprovalTitleKey = approvalInteraction
-    ? getBuiltInToolTitleKey(approvalInteraction.toolName ?? '')
+  const localApproval: PendingToolApproval | undefined = approvalInteraction
+    ? {
+        approvalId: approvalInteraction.id,
+        displayName: approvalInteraction.title,
+        mcp: localMcp
+          ? {
+              ...localMcp,
+              serverName:
+                server.data?.id === localMcp.serverId
+                  ? server.data.name.trim() || localMcp.serverId
+                  : localMcp.serverId,
+            }
+          : undefined,
+        input: approvalInput.data?.kind === 'json' ? approvalInput.data.value : undefined,
+        toolName: approvalInteraction.toolName,
+        canRemember: approvalInteraction.canRemember,
+      }
     : undefined;
-  const localApprovalTitle = approvalInteraction
-    ? localApprovalTitleKey
-      ? t(localApprovalTitleKey)
-      : approvalInteraction.title
+  const localApprovalTitle = localApproval
+    ? formatCollapsedToolApprovalTitle(localApproval, t)
     : undefined;
   const localQuestionTitle =
     shownQuestionRequest && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
@@ -654,10 +681,12 @@ function ActiveConversationInteractionOverlay({
       ? `${sourceLabel} · ${baseCollapsedTitle}`
       : baseCollapsedTitle;
 
-  const healthConsentText =
+  const consentText =
     showLocalApproval && healthDataSharing && recipient.data
       ? t('health.sharingConsent', { provider: recipient.data.name })
-      : undefined;
+      : localApproval?.toolName === 'browser_open'
+        ? t('browser.openConsent')
+        : undefined;
 
   const healthStatusChildren =
     showLocalApproval && healthDataSharing && !recipient.data ? (
@@ -692,19 +721,28 @@ function ActiveConversationInteractionOverlay({
           open={activeFormOpen && shownRemoteRequest === nextRemoteRequest}
         />
       ) : null}
-      {showLocalApproval && approvalInteraction ? (
+      {showLocalApproval && approvalInteraction?.localServiceSetup && localApproval ? (
+        canRespondApproval ? (
+          // Keep private drafts inside this approval's component tree, never in the chat draft.
+          <Activity mode={collapsed ? 'hidden' : 'visible'}>
+            <ServiceSetupDock
+              key={JSON.stringify([localApproval.approvalId, localApproval.input])}
+              approval={localApproval}
+              avoidKeyboard={!isSheet}
+              onCollapse={() => setCollapsed(true)}
+              onHeightChange={onHeightChange}
+              onRespond={handleLocalApprovalRespond}
+            />
+          </Activity>
+        ) : null
+      ) : showLocalApproval && approvalInteraction && localApproval ? (
         <LocalApprovalDock
-          approval={{
-            approvalId: approvalInteraction.id,
-            displayName: approvalInteraction.title,
-            input: approvalInput.data?.kind === 'json' ? approvalInput.data.value : undefined,
-            toolName: approvalInteraction.toolName,
-          }}
+          approval={localApproval}
           avoidKeyboard={!isSheet}
           canApprove={canApproveLocal}
           canRespond={canRespondApproval}
           collapsed={collapsed}
-          consentText={healthConsentText}
+          consentText={consentText}
           isError={approvalInput.isError}
           isLoading={approvalInput.isPending}
           isOpen={showLocalApproval}

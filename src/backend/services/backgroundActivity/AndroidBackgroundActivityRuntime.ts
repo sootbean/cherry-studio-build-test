@@ -43,8 +43,13 @@ const logger = loggerService.withContext('AndroidBackgroundActivity');
 // subsequent run. It holds no ApplicationHost or business-task references.
 const holdBackgroundExecution = () => new Promise<void>(() => {});
 
-type ActivityProps = BackgroundReplyActivityProps | PaintingActivityProps;
+type ActivityPropsByKind = {
+  reply: BackgroundReplyActivityProps;
+  painting: PaintingActivityProps;
+};
+type ActivityProps = ActivityPropsByKind[keyof ActivityPropsByKind];
 type ActivityRecord = {
+  kind: keyof ActivityPropsByKind;
   attention?: string;
   cancelled?: boolean;
   deepLinkUrl?: string;
@@ -103,13 +108,18 @@ export class AndroidBackgroundActivityRuntime
   constructor(
     private readonly environment: Pick<
       BackgroundActivityEnvironment,
-      'isReplyCompletionNotificationEnabled' | 'translate' | 'onForegroundAttention'
+      | 'getNotificationMode'
+      | 'isAndroidBackgroundServiceEnabled'
+      | 'subscribeAndroidSettings'
+      | 'translate'
+      | 'onForegroundAttention'
     >,
   ) {
     super();
   }
 
   getStatus = (): BackgroundExecutionStatus => {
+    if (!this.environment.isAndroidBackgroundServiceEnabled()) return 'disabled';
     if (this.interrupted) return 'interrupted';
     if (this.leases.size === 0) return 'idle';
     if (this.deniedGeneration === this.admissionGeneration) return 'limited';
@@ -165,6 +175,21 @@ export class AndroidBackgroundActivityRuntime
   protected override async onInit(signal?: AbortSignal): Promise<void> {
     if (Platform.OS !== 'android') return;
     signal?.throwIfAborted();
+    this.registerDisposable(
+      this.environment.subscribeAndroidSettings(() => {
+        this.publishStatus();
+        this.scheduleReconcile();
+        if (this.environment.getNotificationMode() === 'off') {
+          // Move the service to its generic notification before clearing old task identities.
+          void this.enqueue(async () => {
+            if (!this.disposed && this.environment.getNotificationMode() === 'off')
+              await this.native?.dismissAllBackgroundTaskNotifications?.();
+          }).catch((error: unknown) =>
+            logger.warn('Failed to clear task notifications', error as Error),
+          );
+        }
+      }),
+    );
   }
 
   protected override async onAllReady(): Promise<void> {
@@ -176,7 +201,12 @@ export class AndroidBackgroundActivityRuntime
       // Never restore a dead process's stream or replay paid work. The notification bridge
       // posts every Android task notice, so its sweep covers them; channels are created at
       // delivery, after locale initialization.
-      await this.native?.clearBackgroundTaskNotifications?.();
+      if (
+        this.environment.getNotificationMode() === 'off' &&
+        this.native?.dismissAllBackgroundTaskNotifications
+      )
+        await this.native.dismissAllBackgroundTaskNotifications();
+      else await this.native?.clearBackgroundTaskNotifications?.();
     } finally {
       if (this.allReadyController === controller) {
         this.allReadyController = undefined;
@@ -198,9 +228,26 @@ export class AndroidBackgroundActivityRuntime
     this.nativeDisposables.push(
       this.registerDisposable(() => background.off('protectionChanged', handleProtectionChanged)),
     );
-    const handleServiceStopped = () => {
-      void this.interruptLeases(new KeepAliveInterruptionError('service-stopped')).catch(
-        (error: unknown) => logger.warn('Background service interruption failed', { error }),
+    const handleServiceStopped = (reason?: 'start-denied' | 'timeout' | null) => {
+      this.clearDeadline();
+      this.lastServiceContent = undefined;
+      // The system can deny the wake lock after accepting the service start.
+      if (reason === 'start-denied') {
+        this.continueUnprotected(this.admissionGeneration);
+        return;
+      }
+      const timedOut = reason === 'timeout';
+      if (timedOut && AppState.currentState !== 'active') {
+        this.backgroundLimitReached = true;
+      }
+      void this.interruptLeases(
+        new KeepAliveInterruptionError(timedOut ? 'execution-limit' : 'service-stopped'),
+      ).catch((error: unknown) =>
+        logger.warn('Background service interruption failed', error as Error, {
+          operation: 'background.interrupt.service_stopped',
+          appState: AppState.currentState,
+          leaseCount: this.leases.size,
+        }),
       );
     };
     background.on('stopped', handleServiceStopped);
@@ -236,10 +283,20 @@ export class AndroidBackgroundActivityRuntime
     if (this.disposed) return { release() {} };
     this.ensureNativeLoaded();
     if (!this.background || this.disposed) return { release() {} };
-    if (this.backgroundLimitReached && AppState.currentState !== 'active') {
+    if (
+      this.environment.isAndroidBackgroundServiceEnabled() &&
+      this.backgroundLimitReached &&
+      AppState.currentState !== 'active'
+    ) {
       void Promise.resolve()
         .then(() => onInterrupt?.(new KeepAliveInterruptionError('execution-limit')))
-        .catch((error: unknown) => logger.warn('Background task interruption failed', { error }));
+        .catch((error: unknown) =>
+          logger.warn('Background task interruption failed', error as Error, {
+            operation: 'background.interrupt.limit',
+            appState: AppState.currentState,
+            leaseCount: this.leases.size,
+          }),
+        );
       return { release() {} };
     }
     this.interrupted = false;
@@ -257,7 +314,9 @@ export class AndroidBackgroundActivityRuntime
     };
   }
 
-  createPresenter<Props extends ActivityProps>(): BackgroundActivityPresenter<Props> {
+  createPresenter<Kind extends keyof ActivityPropsByKind>(
+    kind: Kind,
+  ): BackgroundActivityPresenter<ActivityPropsByKind[Kind]> {
     return {
       // A notification represents a task the execution runtime already admitted,
       // whether or not the user can see the app, and a queued task can join an
@@ -269,6 +328,7 @@ export class AndroidBackgroundActivityRuntime
       start: (props, deepLinkUrl) => {
         this.ensureNativeLoaded();
         const record: ActivityRecord = {
+          kind,
           deepLinkUrl,
           id:
             this.native?.getBackgroundTaskNotificationId?.(
@@ -379,7 +439,11 @@ export class AndroidBackgroundActivityRuntime
     if (this.disposed) return;
     if (retryAdmission) this.admissionGeneration++;
     void this.enqueue(() => this.reconcile()).catch((error: unknown) => {
-      logger.warn('Background service update failed', error as Error);
+      logger.warn('Background service update failed', error as Error, {
+        operation: 'background.reconcile',
+        appState: AppState.currentState,
+        leaseCount: this.leases.size,
+      });
     });
   }
 
@@ -391,8 +455,14 @@ export class AndroidBackgroundActivityRuntime
       if (!this.disposed) await this.publishNotifications();
       return;
     }
-    const content = this.runningContent();
     try {
+      // Demand survives opting out of protection. Toggling it must never cancel business work.
+      if (!this.environment.isAndroidBackgroundServiceEnabled()) {
+        this.deniedGeneration = undefined;
+        if (background.isRunning()) await this.stopService();
+        return;
+      }
+      const content = this.runningContent();
       if (!background.isRunning()) {
         // A refusal only applies to the eligibility that existed when this attempt began.
         const generation = this.admissionGeneration;
@@ -430,16 +500,22 @@ export class AndroidBackgroundActivityRuntime
       if (!this.disposed) await this.publishNotifications();
       // Request after admission, including a failed attempt or a return while running.
       // The permission sheet must not race admission or depend on its success.
-      if (!this.disposed && !this.permissionRequested && AppState.currentState === 'active') {
+      const canRequest = () =>
+        !this.disposed && this.leases.size > 0 && this.environment.getNotificationMode() !== 'off';
+      if (!this.permissionRequested && AppState.currentState === 'active' && canRequest()) {
         this.permissionRequested = true;
         void devicePermissions
-          .requestNotificationPermissionIfUndetermined(() => !this.disposed && this.leases.size > 0)
+          .requestNotificationPermissionIfUndetermined(canRequest)
           .then((result) => {
             if (result === 'deferred') this.permissionRequested = false;
           })
           .catch((error: unknown) => {
             this.permissionRequested = false;
-            logger.warn('Notification permission request failed', error as Error);
+            logger.warn('Notification permission request failed', error as Error, {
+              operation: 'background.notification.permission',
+              appState: AppState.currentState,
+              leaseCount: this.leases.size,
+            });
           });
       }
     }
@@ -457,19 +533,49 @@ export class AndroidBackgroundActivityRuntime
       appState: AppState.currentState,
       leaseCount: this.leases.size,
     };
-    // A hidden request or a spent platform budget is an expected limit; only a failed start reports.
+    // Record both expected platform limits and failed native starts in local diagnostics only.
     if (cause === undefined) logger.warn('Background execution is unprotected', context);
     else logger.error('Background execution is unprotected', cause as Error, context);
   }
 
   private async stopService(): Promise<void> {
     this.clearDeadline();
-    if (this.background?.isRunning()) await this.background.stop();
+    if (this.background?.isRunning()) {
+      await this.background.stop();
+      // Stopping removes the ongoing service card. A still-live task may post it independently.
+      const anchor = this.lastServiceContent;
+      if (anchor?.taskOngoing && this.leases.size > 0) {
+        for (const record of this.activities)
+          if (record.id === anchor.notificationId) record.lastDelivered = undefined;
+        for (const connection of this.connections)
+          if (connection.id === anchor.notificationId) connection.delivered = undefined;
+      }
+    }
     this.lastServiceContent = undefined;
     this.publishStatus();
   }
 
+  private genericServiceContent(): ServiceContent {
+    // Android requires an ongoing notification even when the user has disabled task alerts.
+    // Clear the previous deep link too, since background-actions merges options on updates.
+    return {
+      notificationId: 92901,
+      taskOngoing: true,
+      taskTitle: this.environment.translate('notifications.android.runningTitle'),
+      taskDesc: '',
+      linkingURI: undefined,
+    };
+  }
+
+  private getActivityNotificationMode({ kind, props }: ActivityRecord) {
+    // The reply completion switch only applies to chat. Painting failures still use the failure switch.
+    if (kind === 'painting' && props.phase === 'completed')
+      return this.environment.getNotificationMode();
+    return this.environment.getNotificationMode(props.phase);
+  }
+
   private runningContent(): ServiceContent {
+    if (this.environment.getNotificationMode() === 'off') return this.genericServiceContent();
     const connection = this.connections[0];
     if (connection)
       return {
@@ -479,17 +585,15 @@ export class AndroidBackgroundActivityRuntime
         taskDesc: this.connectionBody(connection),
         linkingURI: connection.url,
       };
-    const records = [...this.activities].filter((record) => !record.cancelled);
+    const records = [...this.activities].filter(
+      (record) => !record.cancelled && this.getActivityNotificationMode(record) !== 'off',
+    );
     const first = records.find(({ props }) => !isTerminal(props.phase)) ?? records[0];
     if (first) return this.serviceContent(first);
-    return (
-      this.lastServiceContent ?? {
-        notificationId: 92901,
-        taskOngoing: true,
-        taskTitle: this.environment.translate('notifications.android.runningTitle'),
-        taskDesc: this.environment.translate('notifications.android.preparing'),
-      }
-    );
+    // Preserve a finished result while its lease drains, never restore a hidden task's content.
+    if (this.activities.size === 0 && this.lastServiceContent?.taskOngoing === false)
+      return this.lastServiceContent;
+    return this.genericServiceContent();
   }
 
   private serviceContent(record: ActivityRecord): ServiceContent {
@@ -508,6 +612,8 @@ export class AndroidBackgroundActivityRuntime
   private async settleAnchor(record: ActivityRecord): Promise<void> {
     if (
       this.interrupting ||
+      !this.environment.isAndroidBackgroundServiceEnabled() ||
+      this.getActivityNotificationMode(record) === 'off' ||
       !this.background?.isRunning() ||
       this.lastServiceContent?.notificationId !== record.id
     )
@@ -518,16 +624,27 @@ export class AndroidBackgroundActivityRuntime
       await this.background.updateNotification(content);
       this.lastServiceContent = content;
     } catch (error) {
-      logger.warn('Background service update failed', error as Error);
+      logger.warn('Background service update failed', error as Error, {
+        operation: 'background.settle_anchor',
+        appState: AppState.currentState,
+        leaseCount: this.leases.size,
+      });
     }
   }
 
   private async publishNotifications(): Promise<void> {
     for (const connection of this.connections) {
-      const body = this.connectionBody(connection);
-      const content = JSON.stringify({ ...connection, body, delivered: undefined });
-      if (connection.delivered === content) continue;
       try {
+        if (this.environment.getNotificationMode() === 'off') {
+          if (connection.delivered) {
+            await this.native?.dismissBackgroundTaskNotification?.(connection.id);
+            connection.delivered = undefined;
+          }
+          continue;
+        }
+        const body = this.connectionBody(connection);
+        const content = JSON.stringify({ ...connection, body, delivered: undefined });
+        if (connection.delivered === content) continue;
         await this.native?.showBackgroundTaskNotification?.(
           connection.id,
           connection.title,
@@ -549,14 +666,22 @@ export class AndroidBackgroundActivityRuntime
         );
         connection.delivered = content;
       } catch (error) {
-        logger.warn('Connection notification delivery failed', error as Error);
+        logger.warn('Connection notification delivery failed', error as Error, {
+          operation: 'background.notification.connection',
+          appState: AppState.currentState,
+          leaseCount: this.leases.size,
+        });
       }
     }
     for (const record of this.activities) {
       try {
         await this.publishNotification(record);
       } catch (error) {
-        logger.warn('Task notification delivery failed', error as Error);
+        logger.warn('Task notification delivery failed', error as Error, {
+          operation: 'background.notification.task',
+          appState: AppState.currentState,
+          leaseCount: this.leases.size,
+        });
       }
     }
   }
@@ -574,15 +699,18 @@ export class AndroidBackgroundActivityRuntime
   }
 
   private async publishNotification(record: ActivityRecord): Promise<void> {
-    if (
-      this.disposed ||
-      record.cancelled ||
-      record.latestProps !== record.props ||
-      record.lastDelivered === record.props
-    )
-      return;
+    if (this.disposed || record.cancelled || record.latestProps !== record.props) return;
     const { props } = record;
     const phase = props.phase;
+    const mode = this.getActivityNotificationMode(record);
+    if (mode === 'off') {
+      if (record.lastDelivered !== undefined) {
+        await this.native?.dismissBackgroundTaskNotification?.(record.id);
+        record.lastDelivered = undefined;
+      }
+      return;
+    }
+    if (record.lastDelivered === props) return;
     const terminal = isTerminal(phase);
     const kind = terminal
       ? 'terminal'
@@ -591,13 +719,13 @@ export class AndroidBackgroundActivityRuntime
         : undefined;
     const requiresAttention =
       phase === 'awaiting-approval' || phase === 'awaiting-answer' || phase === 'failed';
-    const shouldAlert =
+    const shouldNotify =
       kind !== undefined &&
       record.attention !== kind &&
-      (requiresAttention ||
-        (phase === 'completed' && this.environment.isReplyCompletionNotificationEnabled())) &&
+      (requiresAttention || phase === 'completed') &&
       (requiresAttention || record.phaseStartedInBackground) &&
       AppState.currentState === 'background';
+    const shouldAlert = shouldNotify && mode === 'sound';
     if (
       kind &&
       record.foregroundAttention !== kind &&
@@ -626,11 +754,11 @@ export class AndroidBackgroundActivityRuntime
       : undefined;
     if (
       terminalSignature !== undefined &&
-      !shouldAlert &&
+      !shouldNotify &&
       record.lastDelivered === terminalSignature
     )
       return;
-    const preserveAttention = terminal && !shouldAlert && record.terminalAlertDelivered === true;
+    const preserveAttention = terminal && !shouldNotify && record.terminalAlertDelivered === true;
     await this.native?.showBackgroundTaskNotification?.(
       record.id,
       taskTitle,
@@ -645,18 +773,26 @@ export class AndroidBackgroundActivityRuntime
       ),
       {
         subText,
+        ...(shouldNotify && mode === 'silent'
+          ? {
+              silentAttentionChannel: this.environment.translate(
+                'notifications.android.attentionChannel',
+              ),
+            }
+          : {}),
         ...(preserveAttention ? { preserveAttention: true } : {}),
         ...('actions' in props && props.actions ? { actions: props.actions } : {}),
       },
     );
     if (kind) record.attention = kind;
-    if (terminal && shouldAlert) record.terminalAlertDelivered = true;
+    if (terminal && shouldNotify) record.terminalAlertDelivered = true;
     record.lastDelivered = terminalSignature ?? props;
   }
 
   private armDeadline(): void {
     if (
       Number(Platform.Version) < 35 ||
+      !this.environment.isAndroidBackgroundServiceEnabled() ||
       !this.background?.isRunning() ||
       AppState.currentState === 'active' ||
       this.deadlineTimer
@@ -668,7 +804,11 @@ export class AndroidBackgroundActivityRuntime
       () => {
         this.deadlineTimer = undefined;
         void this.interruptAtDeadline().catch((error: unknown) => {
-          logger.warn('Background execution deadline cleanup failed', error as Error);
+          logger.warn('Background execution deadline cleanup failed', error as Error, {
+            operation: 'background.deadline.cleanup',
+            appState: AppState.currentState,
+            leaseCount: this.leases.size,
+          });
         });
       },
       Math.max(0, remaining),
@@ -676,7 +816,12 @@ export class AndroidBackgroundActivityRuntime
   }
 
   private async interruptAtDeadline(): Promise<void> {
-    if (this.disposed || AppState.currentState === 'active') return;
+    if (
+      this.disposed ||
+      !this.environment.isAndroidBackgroundServiceEnabled() ||
+      AppState.currentState === 'active'
+    )
+      return;
     this.backgroundLimitReached = true;
     await this.interruptLeases(new KeepAliveInterruptionError('execution-limit'));
   }
@@ -694,7 +839,7 @@ export class AndroidBackgroundActivityRuntime
       // visible in development diagnostics without sending them to Sentry as errors.
       logger.warn('Background execution interrupted', reason, {
         operation: 'background.execution.interrupt',
-        reason: reason.reason,
+        reasonCode: reason.reason,
         appState: AppState.currentState,
         leaseCount: leases.length,
       });
@@ -705,15 +850,24 @@ export class AndroidBackgroundActivityRuntime
         leases.map((lease) => Promise.resolve().then(() => lease.onInterrupt?.(reason))),
       ).then((results) => {
         for (const result of results) {
-          if (result.status === 'rejected')
-            logger.warn('Background task interruption failed', result.reason);
+          if (result.status === 'rejected') {
+            logger.warn('Background task interruption failed', result.reason, {
+              operation: 'background.interrupt.handler',
+              reasonCode: reason.reason,
+              appState: AppState.currentState,
+              leaseCount: leases.length,
+            });
+          }
         }
       });
       const expired = new Promise<void>((resolve) => {
         graceTimer = setTimeout(() => {
           logger.warn('Background task interruption exceeded its grace', {
-            graceMs: INTERRUPT_DRAIN_GRACE_MS,
-            reason: reason.reason,
+            operation: 'background.interrupt.grace',
+            durationMs: INTERRUPT_DRAIN_GRACE_MS,
+            reasonCode: reason.reason,
+            appState: AppState.currentState,
+            leaseCount: leases.length,
           });
           resolve();
         }, INTERRUPT_DRAIN_GRACE_MS);

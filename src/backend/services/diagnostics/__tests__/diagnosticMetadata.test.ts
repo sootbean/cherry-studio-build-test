@@ -1,11 +1,22 @@
+import { AgentSessionPartInvariantError } from '@/backend/data/services/utils/MessagePartBody';
+import { CloudGatewayRequestError } from '@/backend/services/cloud/cloudGatewayError';
+import { ManagedTextError } from '@/backend/services/file/text';
+import { HttpError } from '@/backend/services/http';
+import { JobExecutionError } from '@/backend/services/jobs/JobExecutionError';
+import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
 import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import { AgentProtocolError } from '@/shared/contracts/agent';
+import { AiRequestError } from '@/shared/contracts/aiFailure';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
+import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
+import { ModelPullError } from '@/shared/contracts/models';
 import { PluginError } from '@/shared/contracts/plugins';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
+import { createAiFailure } from '@/shared/utils/createAiFailure';
 import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
 
 import { projectDiagnosticLog, projectDiagnosticTrace } from '../diagnosticMetadata';
@@ -1060,21 +1071,46 @@ test.each([
   'schema-invalid',
   'no-usable-message',
   'rate-limited',
-] as const)('persists and re-exports DeepSeek import reasonCode %s', (reasonCode) => {
-  const persisted = projectDiagnosticLog(
-    createLogRecord('warn', 'DeepSeek import failed', 'DeepSeekImport', {}, [
-      { phase: 'conversation', code: 'invalid', reasonCode, skippedConversations: 2 },
-    ]),
-  );
-  expect(persisted?.facts).toEqual({
-    phase: 'conversation',
-    code: 'invalid',
-    'error.code': 'invalid',
-    reasonCode,
-    skippedConversations: 2,
-  });
-  expect(projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)))).toEqual(persisted);
-});
+] as const)(
+  're-exports legacy persisted DeepSeek import reasonCode %s while rejecting active legacy templates',
+  (reasonCode) => {
+    const legacyPersisted = {
+      schemaVersion: 1,
+      capture: 'metadata',
+      timestamp: new Date(1000).toISOString(),
+      level: 'warn',
+      module: 'DeepSeekImport',
+      message: 'DeepSeek import failed',
+      facts: {
+        phase: 'conversation',
+        code: 'invalid',
+        'error.code': 'invalid',
+        reasonCode,
+        skippedConversations: 2,
+        skippedEntries: 3,
+      },
+    };
+    expect(projectDiagnosticLog(legacyPersisted)).toMatchObject({
+      message: 'DeepSeek import failed',
+      facts: {
+        phase: 'conversation',
+        code: 'invalid',
+        'error.code': 'invalid',
+        reasonCode,
+        skippedConversations: 2,
+        skippedEntries: 3,
+      },
+    });
+    // Active raw records no longer match retired templates or retired numeric fields.
+    const activeRaw = projectDiagnosticLog(
+      createLogRecord('warn', 'DeepSeek import failed', 'DeepSeekImport', {}, [
+        { phase: 'conversation', code: 'invalid', reasonCode, skippedEntries: 3 },
+      ]),
+    );
+    expect(activeRaw?.message).toBe('Application warning');
+    expect(activeRaw?.facts).not.toHaveProperty('skippedEntries');
+  },
+);
 
 test('retains model limit provenance and output budget diagnostics through sanitization and export', () => {
   const validAttributes = {
@@ -1235,4 +1271,335 @@ test('retains iOS continued processing and Live Activity lifecycle metadata with
     });
     expect(JSON.stringify(projected)).not.toMatch(/private native error/);
   }
+});
+
+test('unwraps nested cause chains, AggregateError, and domain error adapters without leaking private text', () => {
+  const sqliteCause = Object.assign(new Error('private SQL failure'), { code: 'SQLITE_FULL' });
+  const internal = DataApiErrorFactory.internal(sqliteCause, 'topic.save');
+  expect(traceErrorAttributes(internal)).toEqual({
+    'error.type': 'DataApiError',
+    'error.code': 'INTERNAL_SERVER_ERROR',
+    'error.source.type': 'Error',
+    'error.source.code': 'SQLITE_FULL',
+    'http.status_code': 500,
+  });
+
+  // Cycles terminate safely without throwing or leaking text.
+  const cyclic = Object.assign(new Error('private loop'), { code: 'LOOP' }) as Error & {
+    cause?: unknown;
+  };
+  cyclic.cause = cyclic;
+  expect(traceErrorAttributes(cyclic)).toEqual({
+    'error.type': 'Error',
+    'error.code': 'LOOP',
+  });
+
+  // AggregateError unwraps its first structured member.
+  const aggregate = new AggregateError(
+    [new HttpError('private timeout', { kind: 'timeout', status: 504 })],
+    'private aggregate',
+  );
+  expect(traceErrorAttributes(aggregate)).toMatchObject({
+    'error.type': 'AggregateError',
+    'error.source.type': 'HttpError',
+    'error.kind': 'timeout',
+    'http.status_code': 504,
+  });
+
+  // Domain error adapters: AiRequestError, FileAttachmentError, JobExecutionError,
+  // CloudGatewayRequestError, HttpError, KeepAliveInterruptionError, ManagedTextError, PiCompactionError.
+  expect(traceErrorAttributes(new ModelPullError({ reasonCode: 'permission' }))).toEqual({
+    'error.type': 'ModelPullError',
+    'error.product_reason': 'permission',
+  });
+
+  const aiFailure = createAiFailure({
+    code: 'rate_limit_exceeded',
+    message: 'private quota message',
+    retryable: true,
+    origin: 'provider',
+    name: 'ProviderError',
+    context: { statusCode: 429, responseBody: '{"error":{"code":"insufficient_quota"}}' },
+  }).failure;
+  expect(
+    traceErrorAttributes(
+      new AiRequestError({ message: 'private', retryable: true, failure: aiFailure }),
+    ),
+  ).toMatchObject({
+    'error.type': 'AiRequestError',
+    'error.retryable': true,
+    'error.source.code': 'rate_limit_exceeded',
+    'error.provider.code': 'insufficient_quota',
+    'error.product_reason': 'quota',
+    'error.origin': 'provider',
+    'http.status_code': 429,
+  });
+
+  expect(
+    traceErrorAttributes(
+      new FileAttachmentError({ code: 'file-bytes', name: 'private.pdf', limit: 1024 }),
+    ),
+  ).toEqual({
+    'error.type': 'FileAttachmentError',
+    'attachment.issue.code': 'file-bytes',
+  });
+
+  expect(
+    traceErrorAttributes(
+      new JobExecutionError({ code: 'JOB_TIMEOUT', message: 'private job', retryable: true }),
+    ),
+  ).toEqual({
+    'error.type': 'JobExecutionError',
+    'error.code': 'JOB_TIMEOUT',
+    'error.retryable': true,
+  });
+
+  expect(
+    traceErrorAttributes(
+      new CloudGatewayRequestError(
+        429,
+        'RATE_LIMIT',
+        '0123456789abcdef0123456789abcdef',
+        '{"error":{"code":"insufficient_quota","type":"rate_limit_error"}}',
+      ),
+    ),
+  ).toEqual({
+    'error.type': 'CloudGatewayRequestError',
+    'error.code': 'RATE_LIMIT',
+    'error.retryable': false,
+    'http.status_code': 429,
+    'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'error.provider.code': 'insufficient_quota',
+    'error.provider.type': 'rate_limit_error',
+  });
+
+  expect(traceErrorAttributes(new KeepAliveInterruptionError('execution-limit'))).toEqual({
+    'error.type': 'KeepAliveInterruptionError',
+    'error.code': 'execution-limit',
+  });
+
+  expect(traceErrorAttributes(new ManagedTextError('invalid-utf8'))).toEqual({
+    'error.type': 'ManagedTextError',
+    'error.code': 'invalid-utf8',
+  });
+
+  expect(
+    traceErrorAttributes({
+      name: 'PiCompactionError',
+      runtimeError: {
+        code: 'compaction_failed',
+        message: 'private transcript',
+        retryable: false,
+        origin: 'provider',
+        context: { statusCode: 400 },
+      },
+    }),
+  ).toEqual({
+    'error.type': 'PiCompactionError',
+    'error.code': 'compaction_failed',
+    'error.retryable': false,
+    'error.origin': 'provider',
+    'http.status_code': 400,
+  });
+});
+
+test('enforces symmetric field types on re-projection and preserves disambiguated identifiers', () => {
+  const raw = createLogRecord('warn', 'Application warning', 'FilePreview', {}, [
+    {
+      fileEntryId: '00000000-0000-7000-8000-000000000001',
+      snapshotSlot: 'a',
+      jobStatus: 'running',
+      modelId: 'claude-haiku-4-5@20251001',
+      slot: 1,
+      entryId: 42,
+      status: 503,
+    },
+  ]);
+  const persisted = projectDiagnosticLog(raw);
+  expect(persisted?.facts).toEqual({
+    fileEntryId: '00000000-0000-7000-8000-000000000001',
+    snapshotSlot: 'a',
+    jobStatus: 'running',
+    modelId: 'claude-haiku-4-5@20251001',
+    slot: 1,
+    entryId: 42,
+    status: 503,
+    'http.status_code': 503,
+  });
+
+  // Corrupted persisted records with mismatched types are dropped on re-projection too.
+  const corrupted = {
+    ...persisted,
+    facts: {
+      slot: 'not-a-number',
+      entryId: 'not-a-number',
+      fileEntryId: 999,
+      retryable: 'yes',
+      snapshotSlot: 'b',
+    },
+  };
+  expect(projectDiagnosticLog(corrupted)?.facts).toEqual({ snapshotSlot: 'b' });
+});
+
+test('drops private hostnames, IPv4 addresses, and long numeric IDs in error and provider codes', () => {
+  expect(
+    sanitizeTraceAttributes({
+      'error.code': '10.12.0.7',
+      'error.source.code': 'internal.gateway.example',
+      'error.provider.code': '123456789012',
+      'error.provider.type': 'proxy.internal',
+      'gen_ai.request.model': '10.0.0.8:5000/team/llama@001',
+    }),
+  ).toEqual({});
+
+  expect(
+    sanitizeTraceAttributes({
+      'error.code': -32602,
+      'error.source.code': 123456789012,
+    }),
+  ).toEqual({
+    'error.code': -32602,
+  });
+
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'HTTP request failed.', 'HttpTransport', {}, [
+      {
+        code: 'internal.gateway.example',
+        modelId: '/maas/10.0.0.42/private-model',
+        providerId: 'openai',
+      },
+    ]),
+  );
+  expect(log?.facts).toEqual({ providerId: 'openai' });
+});
+
+test.each(['searchKeywords', 'fetchUrls'] as const)(
+  'preserves Web search input failed template and %s capability without leaking private fields',
+  (capability) => {
+    const raw = createLogRecord('warn', 'Web search input failed', 'WebSearchService', {}, [
+      {
+        providerId: 'deepseek',
+        capability,
+        input: 'private user search query',
+        kind: 'http',
+        message: 'private raw error message',
+        code: 'http_error',
+        status: 404,
+      },
+    ]);
+    const expectedFacts = {
+      providerId: 'deepseek',
+      capability,
+      code: 'http_error',
+      status: 404,
+      'error.code': 'http_error',
+      'http.status_code': 404,
+    };
+    const projected = projectDiagnosticLog(raw);
+    expect(projected?.message).toBe('Web search input failed');
+    expect(projected?.facts).toEqual(expectedFacts);
+    expect(projectDiagnosticLog(projected!)?.facts).toEqual(expectedFacts);
+  },
+);
+
+test('drops unknown web search capability values during projection and re-projection', () => {
+  const raw = createLogRecord('warn', 'Web search input failed', 'WebSearchService', {}, [
+    {
+      providerId: 'deepseek',
+      capability: 'private-custom-value',
+      code: 'http_error',
+      status: 404,
+    },
+  ]);
+  const expectedFacts = {
+    providerId: 'deepseek',
+    code: 'http_error',
+    status: 404,
+    'error.code': 'http_error',
+    'http.status_code': 404,
+  };
+  const projected = projectDiagnosticLog(raw);
+  expect(projected?.message).toBe('Web search input failed');
+  expect(projected?.facts).toEqual(expectedFacts);
+  expect(
+    projectDiagnosticLog({
+      ...projected!,
+      facts: { ...projected!.facts, capability: 'private-custom-value' },
+    })?.facts,
+  ).toEqual(expectedFacts);
+});
+
+test.each([
+  ['WebSearchService', 'Web search configuration lookup failed', 'Application warning'],
+  ['BuiltInToolSource', 'Web search provider lookup failed', 'Application warning'],
+  ['OtherModule', 'Web search input failed', 'Web search input failed'],
+] as const)(
+  'drops valid web search capability on non-target event %s / %s during projection and re-projection',
+  (moduleName, message, expectedMessage) => {
+    const raw = createLogRecord('warn', message, moduleName, {}, [
+      {
+        providerId: 'deepseek',
+        capability: 'searchKeywords',
+        code: 'http_error',
+        status: 404,
+      },
+    ]);
+    const expectedFacts = {
+      providerId: 'deepseek',
+      code: 'http_error',
+      status: 404,
+      'error.code': 'http_error',
+      'http.status_code': 404,
+    };
+    const projected = projectDiagnosticLog(raw);
+    expect(projected?.message).toBe(expectedMessage);
+    expect(projected?.facts).toEqual(expectedFacts);
+    expect(
+      projectDiagnosticLog({
+        ...projected!,
+        facts: { ...projected!.facts, capability: 'searchKeywords' },
+      })?.facts,
+    ).toEqual(expectedFacts);
+  },
+);
+
+test('preserves closed AgentSessionPartInvariantError reasons and save warning template without leaking IDs', () => {
+  const error = new AgentSessionPartInvariantError(
+    'Oversized output is stored inline for part secret-part-id.',
+    'inline_oversized_output',
+  );
+  const attributes = traceErrorAttributes(error);
+  expect(attributes).toMatchObject({
+    'error.type': 'AgentSessionPartInvariantError',
+    'error.code': 'inline_oversized_output',
+  });
+  expect(JSON.stringify(attributes)).not.toContain('secret-part-id');
+
+  const log = projectDiagnosticLog(
+    createLogRecord(
+      'warn',
+      'Could not save completed Agent message parts',
+      'DurableAgentHost',
+      {},
+      [error, { sessionId: 'session-1', turnId: 'turn-1', messageId: 'secret-message' }],
+    ),
+  );
+  expect(log?.message).toBe('Could not save completed Agent message parts');
+  expect(log?.facts).toMatchObject({
+    sessionId: 'session-1',
+    turnId: 'turn-1',
+    'error.type': 'AgentSessionPartInvariantError',
+    'error.code': 'inline_oversized_output',
+  });
+  expect(JSON.stringify(log)).not.toContain('secret-part-id');
+  expect(JSON.stringify(log)).not.toContain('secret-message');
+
+  // Re-projection at archive export must preserve the closed reason and template without raw IDs.
+  const exported = log
+    ? projectDiagnosticLog(log as unknown as Record<string, unknown>)
+    : undefined;
+  expect(exported?.message).toBe('Could not save completed Agent message parts');
+  expect(exported?.facts).toEqual(log?.facts);
+  expect(JSON.stringify(exported)).not.toContain('secret-part-id');
+  expect(JSON.stringify(exported)).not.toContain('secret-message');
 });

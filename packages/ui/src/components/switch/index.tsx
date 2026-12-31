@@ -1,6 +1,6 @@
+import { haptics } from '@ui/haptics';
 import { Pressable, type GestureResponderEvent } from 'react-native';
 
-import { haptics } from '../../haptics';
 import { useLocked } from '../locked/locked-context';
 import { LockedTrigger } from '../locked/locked-trigger';
 import { SwitchIndicator } from './switch-indicator';
@@ -13,7 +13,6 @@ export function Switch({
   onValueChange,
   recyclingKey,
   size = 'default',
-  style,
   testID,
   value,
 }: SwitchProps) {
@@ -46,7 +45,6 @@ export function Switch({
         disabled={disabled}
         recyclingKey={recyclingKey}
         size={size}
-        style={style}
         testID={testID ? `${testID}-indicator` : undefined}
         value={value}
       />

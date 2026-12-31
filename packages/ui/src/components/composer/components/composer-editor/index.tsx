@@ -1,5 +1,24 @@
 import Maximize2Icon from '@cherrystudio/app-icons/icons/maximize-2';
 import Minimize2Icon from '@cherrystudio/app-icons/icons/minimize-2';
+import type { ComposerInputProps } from '@ui/components/composer/composer.types';
+import {
+  type ComposerFieldFocusRect,
+  ComposerFocusContext,
+  ComposerMorphContext,
+  ComposerSeparateStopContext,
+} from '@ui/components/composer/hooks/use-composer-context';
+import {
+  compactPlaceholderBoxStyle,
+  compactTextInputBoxStyle,
+  composerActionSize,
+  COMPOSER_MAX_TEXT_HEIGHT,
+  surfacePaddingBottom,
+  surfacePaddingHorizontal,
+  surfacePaddingTop,
+} from '@ui/components/composer/utils/composer-layout';
+import { ConversationReadingContext, readingInset } from '@ui/layout/reading-dock';
+import { duration, easing } from '@ui/motion';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import {
   createContext,
   type PropsWithChildren,
@@ -12,13 +31,22 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type LayoutChangeEvent, Platform, Pressable, View } from 'react-native';
+import {
+  I18nManager,
+  type LayoutChangeEvent,
+  Platform,
+  Pressable,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
+  measure,
   ReduceMotion,
   type SharedValue,
   useAnimatedReaction,
+  useAnimatedRef,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -26,23 +54,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { duration, easing } from '../../../../motion';
-import type { ComposerInputProps } from '../../composer.types';
-import {
-  type ComposerFieldFocusRect,
-  ComposerFocusContext,
-  ComposerMorphContext,
-  ComposerSeparateStopContext,
-} from '../../hooks/use-composer-context';
-import {
-  compactPlaceholderBoxStyle,
-  compactTextInputBoxStyle,
-  composerActionSize,
-  COMPOSER_MAX_TEXT_HEIGHT,
-  surfacePaddingBottom,
-  surfacePaddingHorizontal,
-  surfacePaddingTop,
-} from '../../utils/composer-layout';
 import { composerExpansionAccessorySlot, useComposerExpansion } from '../composer-expansion';
 
 const restingInputHeight = composerActionSize;
@@ -51,7 +62,6 @@ const restingActionSlotWidth = composerExpansionAccessorySlot;
 const activeToolbarGap = 10;
 const editingExtraHeight = restingInputHeight + activeToolbarGap;
 const secondarySlideDistance = 12;
-const fieldActionInsetStyle = { paddingRight: restingActionSlotWidth };
 const expandedFooterMaskStyle = { height: 1200, top: -activeToolbarGap } as const;
 // Slightly shorter than the keyboard (~250ms) so the composer unfolds smoothly alongside the
 // keyboard's travel and lands cleanly as it docks, without feeling like an abrupt twitch.
@@ -84,7 +94,7 @@ function computeEditorFieldFocusRect(
 }
 
 type EditorContextValue = {
-  state: { active: boolean; layoutActive: boolean; isExpanded: boolean; canExpand: boolean };
+  state: { active: boolean; layoutActive: boolean; isExpanded: boolean };
   meta: { progress: SharedValue<number> };
 };
 
@@ -127,22 +137,39 @@ export function ComposerEditor({
   testID?: string;
 }>) {
   const expansion = useComposerExpansion();
+  const readingProgress = use(ConversationReadingContext)?.progress;
+  const direction = I18nManager.isRTL ? -1 : 1;
   const composerFocus = use(ComposerFocusContext);
   const composerMorph = use(ComposerMorphContext);
   const restingTrailingActionCount = trailingOverride ?? (use(ComposerSeparateStopContext) ? 2 : 1);
   const focusOwnerRef = useRef({});
   const isPresented = expansion?.state.isPresented ?? false;
   const isPresentedSignal = expansion?.meta.isPresentedSignal;
+  const pendingEditorGrowth = expansion?.meta.pendingEditorGrowth;
+  const isAndroid = Platform.OS === 'android';
   const isInputActive = active || isPresented;
   const [localMorphHeld, setLocalMorphHeld] = useState(isInputActive);
+  const localMorphHeldSignal = useSharedValue(isInputActive);
   const isMorphHeld = composerMorph ? composerMorph.isMorphHeld : localMorphHeld;
+  const isMorphHeldSignal = composerMorph ? composerMorph.isMorphHeldSignal : localMorphHeldSignal;
   const setMorphHeld = composerMorph ? composerMorph.setMorphHeld : setLocalMorphHeld;
   const isWideLayout = isPresented || isInputActive || isMorphHeld;
+  const snapsOnKeyboardOpen = isAndroid && !!activeSignal && !isWideLayout;
   const editingTargetRef = useRef(isInputActive);
+  const isMorphHeldRef = useRef(isMorphHeld);
   const lastMeasuredHeight = useRef(restingInputHeight);
   const editorTopRef = useRef(surfacePaddingTop);
   const editorHeightRef = useRef(restingInputHeight);
   const naturalFieldHeight = useSharedValue(restingInputHeight);
+  const editorMorphing = expansion?.meta.editorMorphing;
+  const expansionMorphShift = expansion?.meta.editorMorphShift;
+  const rootMorphShift = composerMorph?.morphShift;
+  const compactDockHeight =
+    isAndroid && activeSignal ? expansion?.meta.compactDockHeight : undefined;
+  const compactRef = expansion?.meta.compactRef;
+  const contentInset = expansion?.meta.contentInset;
+  const editorRef = useAnimatedRef<ViewInstance>();
+  const measuredEditorHeight = useSharedValue(restingInputHeight);
   const activation = activeSignal ?? active;
   const editingTarget = useDerivedValue(
     () =>
@@ -152,19 +179,26 @@ export function ComposerEditor({
   const lastEditingTarget = useSharedValue(isInputActive);
   const activeProgress = useSharedValue(isInputActive ? 1 : 0);
 
-  const beginMorphOpen = useCallback(() => {
+  const beginMorphOpen = useCommittedCallback(() => {
     editingTargetRef.current = true;
+    if (isMorphHeldRef.current) {
+      isMorphHeldSignal.set(true);
+    }
     setMorphHeld(true);
-  }, [setMorphHeld]);
+  });
 
-  const beginMorphClose = useCallback(() => {
+  const beginMorphClose = useCommittedCallback(() => {
     editingTargetRef.current = false;
-  }, []);
+  });
 
-  const finishMorphClose = useCallback(() => {
+  const finishMorphClose = useCommittedCallback(() => {
     if (editingTargetRef.current) return;
     setMorphHeld(false);
-  }, [setMorphHeld]);
+  });
+
+  useLayoutEffect(() => {
+    isMorphHeldRef.current = isMorphHeld;
+  }, [isMorphHeld]);
 
   useLayoutEffect(() => {
     if (isInputActive) {
@@ -173,55 +207,121 @@ export function ComposerEditor({
     } else if (!activeSignal) {
       editingTargetRef.current = false;
       if (activeProgress.get() === 0) {
+        isMorphHeldSignal.set(false);
+        rootMorphShift?.set(0);
+        expansionMorphShift?.set(0);
         setMorphHeld(false);
       }
     }
-  }, [activeProgress, activeSignal, isInputActive, setMorphHeld]);
+  }, [
+    activeProgress,
+    activeSignal,
+    expansionMorphShift,
+    isInputActive,
+    isMorphHeldSignal,
+    rootMorphShift,
+    setMorphHeld,
+  ]);
+
+  // The outer dock can stay the same height when the toolbar replaces a status
+  // row. The compact editor reports only its field and the toolbar.
+  useAnimatedReaction(
+    () => (compactDockHeight ? measuredEditorHeight.get() - naturalFieldHeight.get() : null),
+    (extra, previous) => {
+      if (extra === null) return;
+      if (Math.abs(extra - editingExtraHeight) < 1) {
+        pendingEditorGrowth?.set(0);
+      } else if (
+        extra !== previous &&
+        Math.abs(extra) < 1 &&
+        compactDockHeight?.get() &&
+        editorMorphing?.get() &&
+        editingTarget.get() &&
+        !isPresentedSignal?.get()
+      ) {
+        pendingEditorGrowth?.set(editingExtraHeight);
+      }
+    },
+  );
 
   useAnimatedReaction(
     () => editingTarget.get(),
     (target) => {
       if (target === lastEditingTarget.get()) return;
       lastEditingTarget.set(target);
+      const reversing = target && editorMorphing?.get() && !isPresentedSignal?.get();
+      // Freeze before clearing a late reservation, even if the new animation finishes immediately.
+      editorMorphing?.set(true);
       if (target) {
+        if (
+          !reversing &&
+          snapsOnKeyboardOpen &&
+          compactDockHeight?.get() &&
+          !isPresentedSignal?.get()
+        ) {
+          // Read both views before asking React to replace the compact layout.
+          const editor = measure(editorRef);
+          const measured = editor && editor.height > 0;
+          const height = measured ? editor.height : measuredEditorHeight.get();
+          const missing = Math.abs(height - naturalFieldHeight.get()) < 1;
+          const dock = missing && measured && compactRef ? measure(compactRef) : null;
+          if (measured) measuredEditorHeight.set(height);
+          pendingEditorGrowth?.set(missing ? editingExtraHeight : 0);
+          if (dock && dock.height > 0) {
+            contentInset?.set(Math.ceil(dock.height) + editingExtraHeight);
+          }
+        }
         scheduleOnRN(beginMorphOpen);
       } else {
+        pendingEditorGrowth?.set(0);
         scheduleOnRN(beginMorphClose);
       }
       activeProgress.set(
         withTiming(target ? 1 : 0, activeTransitionMotion, (finished) => {
-          if (finished && !lastEditingTarget.get()) {
+          if (!finished || target !== lastEditingTarget.get()) return;
+          if (!target) {
+            // Release morph height, horizontal bounds, and GPU counter-shifts together on the UI
+            // thread before React clears overflow clipping, preventing a 1-frame post-collapse pop.
+            isMorphHeldSignal.set(false);
+            rootMorphShift?.set(0);
+            expansionMorphShift?.set(0);
             scheduleOnRN(finishMorphClose);
+          } else if (
+            reversing &&
+            compactDockHeight?.get() &&
+            Math.abs(measuredEditorHeight.get() - naturalFieldHeight.get()) < 1
+          ) {
+            // A reversal keeps the same frozen inset. If layout is still pending,
+            // restore the wait before the dock unfreezes, without adding it twice.
+            pendingEditorGrowth?.set(editingExtraHeight);
           }
+          editorMorphing?.set(false);
         }),
       );
     },
   );
 
-  const editorMorphing = expansion?.meta.editorMorphing;
-  const expansionMorphShift = expansion?.meta.editorMorphShift;
-  const rootMorphShift = composerMorph?.morphShift;
-  const isAndroid = Platform.OS === 'android';
-
-  useAnimatedReaction(
-    () => activeProgress.get() !== (editingTarget.get() ? 1 : 0),
-    (morphing) => editorMorphing?.set(morphing),
-  );
-
   useAnimatedReaction(
     () => {
-      if (!isAndroid || (isPresentedSignal?.get() ?? false)) return 0;
+      if (!isAndroid || (isPresentedSignal?.get() ?? false) || !isMorphHeldSignal.get()) {
+        return 0;
+      }
       const shift = (1 - activeProgress.get()) * editingExtraHeight;
       return shift === 0 ? 0 : shift;
     },
     (shift) => {
       rootMorphShift?.set(shift);
-      expansionMorphShift?.set(isMorphHeld ? shift : 0);
+      expansionMorphShift?.set(shift);
     },
   );
 
   useLayoutEffect(() => {
-    if (!isAndroid || isPresented) {
+    if (isWideLayout && editingTargetRef.current) {
+      isMorphHeldSignal.set(true);
+    } else if (!isWideLayout) {
+      isMorphHeldSignal.set(false);
+    }
+    if (!isAndroid || isPresented || !isMorphHeldSignal.get()) {
       rootMorphShift?.set(0);
       expansionMorphShift?.set(0);
       return;
@@ -229,12 +329,20 @@ export function ComposerEditor({
     const shift = (1 - activeProgress.get()) * editingExtraHeight;
     const normalized = shift === 0 ? 0 : shift;
     rootMorphShift?.set(normalized);
-    expansionMorphShift?.set(isMorphHeld ? normalized : 0);
-  }, [activeProgress, expansionMorphShift, isAndroid, isMorphHeld, isPresented, rootMorphShift]);
+    expansionMorphShift?.set(normalized);
+  }, [
+    activeProgress,
+    expansionMorphShift,
+    isAndroid,
+    isMorphHeldSignal,
+    isPresented,
+    isWideLayout,
+    rootMorphShift,
+  ]);
 
   const expansionHeight = expansion?.meta.extraHeight;
   const collapseEditor = expansion?.actions.collapse;
-  const canExpand = expansion !== null;
+  const wideFieldRight = expansion !== null ? restingActionSlotWidth : 0;
   const hasCompactAccessory = compactAccessory != null;
   const restingFieldLeft = restingActionSlotWidth * (hasCompactAccessory ? 2 : 1);
   const restingFieldRight = restingActionSlotWidth * restingTrailingActionCount;
@@ -244,22 +352,30 @@ export function ComposerEditor({
         active: isInputActive,
         layoutActive: isWideLayout,
         isExpanded: isPresented,
-        canExpand,
       },
       meta: { progress: activeProgress },
     }),
-    [activeProgress, canExpand, isInputActive, isPresented, isWideLayout],
+    [activeProgress, isInputActive, isPresented, isWideLayout],
   );
 
   useEffect(() => () => collapseEditor?.(), [collapseEditor]);
   useEffect(
     () => () => {
+      pendingEditorGrowth?.set(0);
       editorMorphing?.set(false);
+      isMorphHeldSignal.set(false);
       rootMorphShift?.set(0);
       expansionMorphShift?.set(0);
       setMorphHeld(false);
     },
-    [editorMorphing, expansionMorphShift, rootMorphShift, setMorphHeld],
+    [
+      editorMorphing,
+      expansionMorphShift,
+      isMorphHeldSignal,
+      pendingEditorGrowth,
+      rootMorphShift,
+      setMorphHeld,
+    ],
   );
 
   const publishFieldFocusRect = useCallback(() => {
@@ -295,47 +411,43 @@ export function ComposerEditor({
       const { height, y } = event.nativeEvent.layout;
       if (typeof y === 'number' && Number.isFinite(y)) editorTopRef.current = y;
       if (typeof height === 'number' && Number.isFinite(height) && height > 0) {
+        if (compactDockHeight && !isPresented) measuredEditorHeight.set(height);
         editorHeightRef.current = height;
       }
       publishFieldFocusRect();
     },
-    [publishFieldFocusRect],
+    [compactDockHeight, isPresented, measuredEditorHeight, publishFieldFocusRect],
   );
 
-  // Keep horizontal field bounds in React style so `left`/`right` commit atomically with
-  // `useComposerEditorInput`'s `paddingRight` inset, preventing a 1-frame narrow wrap glitch.
-  const fieldHorizontalStyle = useMemo(
-    () => ({
-      left: isPresented || isWideLayout ? 0 : restingFieldLeft,
-      right: isPresented || isWideLayout ? 0 : restingFieldRight,
-    }),
-    [isPresented, isWideLayout, restingFieldLeft, restingFieldRight],
-  );
-  const morphFrameStyle = useAnimatedStyle(() => ({
-    height:
-      naturalFieldHeight.get() +
-      (isAndroid ? (isWideLayout ? 1 : 0) : activeProgress.get()) * editingExtraHeight,
-  }));
-  const fieldFrameStyle = useAnimatedStyle(() =>
-    (isPresentedSignal?.get() ?? false)
-      ? {
-          bottom: editingExtraHeight,
-          height: undefined,
-        }
-      : {
-          // Pin height to the measured draft instead of animating `bottom`, avoiding per-frame
-          // Fabric Yoga commits during keyboard open/close while keeping one animated style mounted.
-          bottom: undefined,
-          height: naturalFieldHeight.get(),
-        },
-  );
+  const morphFrameStyle = useAnimatedStyle(() => {
+    // Expanding mid-transition needs the entire toolbar slot as soon as the field fills the sheet.
+    const toolbarProgress = isPresentedSignal?.get()
+      ? 1
+      : isAndroid
+        ? Number(isMorphHeldSignal.get())
+        : activeProgress.get();
+    return { height: naturalFieldHeight.get() + toolbarProgress * editingExtraHeight };
+  });
+  const fieldFrameStyle = useAnimatedStyle(() => {
+    const presented = isPresentedSignal?.get() ?? false;
+    const wide = presented || isMorphHeldSignal.get();
+    // Keep an explicit height in both states. Switching to bottom anchoring can leave the
+    // compact height on Android. The spacer already excludes the toolbar and keyboard.
+    return {
+      height: naturalFieldHeight.get() + (presented ? (expansionHeight?.get() ?? 0) : 0),
+      left: wide ? 0 : restingFieldLeft,
+      right: presented ? 0 : wide ? wideFieldRight : restingFieldRight,
+    };
+  });
   const compactAccessoryStyle = useAnimatedStyle(() => {
     const p = activeProgress.get();
     const presented = isPresentedSignal?.get() ?? false;
-    const shift = isAndroid && !presented && isWideLayout ? -(1 - p) * editingExtraHeight : 0;
+    const shift =
+      isAndroid && !presented && isMorphHeldSignal.get() ? -(1 - p) * editingExtraHeight : 0;
     return {
       opacity: interpolate(p, [0, 0.55], [1, 0], Extrapolation.CLAMP),
       transform: [
+        { translateX: readingProgress ? direction * readingInset(readingProgress.get()) : 0 },
         { translateY: shift === 0 ? 0 : shift },
         { scale: interpolate(p, [0, 0.55], [1, 0.92], Extrapolation.CLAMP) },
       ],
@@ -373,7 +485,9 @@ export function ComposerEditor({
       [0, 1],
       Extrapolation.CLAMP,
     );
-    const offsetX = isWideLayout ? (1 - horizontalProgress) * restingFieldLeft : 0;
+    const readingShift = readingProgress ? direction * readingInset(readingProgress.get()) : 0;
+    const offsetX =
+      readingShift + (isMorphHeldSignal.get() ? (1 - horizontalProgress) * restingFieldLeft : 0);
     return {
       transform: [{ translateX: offsetX === 0 ? 0 : offsetX }, { translateY: 0 }],
     };
@@ -387,7 +501,8 @@ export function ComposerEditor({
         transform: [{ translateY: offset === 0 ? 0 : offset }],
       };
     }
-    const shift = isAndroid && isWideLayout ? -(1 - activeProgress.get()) * editingExtraHeight : 0;
+    const shift =
+      isAndroid && isMorphHeldSignal.get() ? -(1 - activeProgress.get()) * editingExtraHeight : 0;
     return {
       transform: [{ translateY: shift === 0 ? 0 : shift }],
     };
@@ -422,9 +537,10 @@ export function ComposerEditor({
   return (
     <EditorContext value={context}>
       <View
+        ref={compactDockHeight ? editorRef : undefined}
         collapsable={false}
         className={isPresented ? 'relative' : 'relative overflow-hidden'}
-        onLayout={composerFocus ? handleEditorLayout : undefined}
+        onLayout={composerFocus || compactDockHeight ? handleEditorLayout : undefined}
         pointerEvents="box-none"
       >
         <Animated.View pointerEvents="none" style={morphFrameStyle} />
@@ -432,7 +548,7 @@ export function ComposerEditor({
           collapsable={false}
           className={isPresented ? 'absolute top-0' : 'absolute top-0 overflow-hidden'}
           pointerEvents="box-none"
-          style={[fieldHorizontalStyle, fieldFrameStyle]}
+          style={fieldFrameStyle}
         >
           <Animated.View
             className={
@@ -506,7 +622,7 @@ export function useComposerEditorInput(
 ): Pick<ComposerInputProps, 'layout' | 'style'> | null {
   const context = use(EditorContext);
   if (!context) return null;
-  const { layoutActive, isExpanded, canExpand } = context.state;
+  const { layoutActive, isExpanded } = context.state;
   if (!layoutActive) {
     return {
       layout: 'content',
@@ -515,7 +631,7 @@ export function useComposerEditorInput(
   }
   return {
     layout: isExpanded ? 'fill' : 'content',
-    style: !isExpanded && canExpand ? fieldActionInsetStyle : undefined,
+    style: undefined,
   };
 }
 
@@ -524,10 +640,17 @@ export function ComposerEditorLeading({
   children,
   reserveSpace,
 }: PropsWithChildren<{ reserveSpace?: boolean }>) {
+  const readingProgress = use(ConversationReadingContext)?.progress;
+  const direction = I18nManager.isRTL ? -1 : 1;
+  const leadingStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: readingProgress ? direction * readingInset(readingProgress.get()) : 0 },
+    ],
+  }));
   return (
-    <View className="shrink-0" pointerEvents="box-none">
+    <Animated.View className="shrink-0" pointerEvents="box-none" style={leadingStyle}>
       {children ?? (reserveSpace ? <View className="w-8 shrink-0" /> : null)}
-    </View>
+    </Animated.View>
   );
 }
 

@@ -21,7 +21,12 @@ import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 import type { AgentToolApproval } from '../../types/agentToolBinding';
 import { GENERATE_IMAGE_TOOL_NAME, WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '../names';
 
-export type BuiltInToolPromptRole = 'citableWeb' | 'office' | 'managedFile';
+export type BuiltInToolPromptRole =
+  | 'citableWeb'
+  | 'office'
+  | 'managedFile'
+  | 'fileWorkflow'
+  | 'application';
 
 type BuiltInToolSpec = {
   /** Application-owned approval policy shared by every Agent. */
@@ -207,7 +212,6 @@ export const BUILT_IN_TOOL_CATALOG = {
   http_request: spec('ask'),
   browser_open: spec('ask', {
     delegatable: false,
-    autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
   browser_use: spec('auto', {
@@ -240,6 +244,11 @@ export const BUILT_IN_TOOL_CATALOG = {
   create_workspace_folder: spec('auto'),
   library_search_files: spec('auto', { effect: 'read' }),
   library_read_file: spec('auto', { effect: 'read' }),
+  library_authorize_file: spec('ask', {
+    autoApprovalEligible: false,
+    effect: 'read',
+    delegatable: false,
+  }),
   library_list_folders: spec('auto', { effect: 'read' }),
   library_create_folder: spec('ask', { delegatable: false }),
   library_move_item: spec('ask', { delegatable: false }),
@@ -249,15 +258,91 @@ export const BUILT_IN_TOOL_CATALOG = {
   library_restore_item: spec('ask', { delegatable: false }),
   read_file: spec('auto', { effect: 'read' }),
   search_file_content: spec('auto', { effect: 'read' }),
+  scan_text: spec('auto', { effect: 'read', promptRoles: ['fileWorkflow'] }),
+  read_archive: spec('auto', { effect: 'read', promptRoles: ['fileWorkflow'] }),
+  extract_archive: spec('auto', { promptRoles: ['managedFile', 'fileWorkflow'] }),
+  query_data: spec('auto', { effect: 'read', promptRoles: ['fileWorkflow'] }),
+  diff_files: spec('auto', { effect: 'read', promptRoles: ['fileWorkflow'] }),
+  compare_documents: spec('auto', { effect: 'read', promptRoles: ['fileWorkflow'] }),
+  compare_workbooks: spec('auto', { effect: 'read', promptRoles: ['fileWorkflow'] }),
+  file_history: spec('ask', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    effect: 'read',
+    promptRoles: ['fileWorkflow'],
+  }),
+  restore_version: spec('ask', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['fileWorkflow'],
+  }),
+  process_pdf: spec('auto', { promptRoles: ['managedFile', 'fileWorkflow'] }),
+  read_pdf_page: spec('auto', { effect: 'read', promptRoles: ['fileWorkflow'] }),
+  process_image: spec('auto', { promptRoles: ['managedFile', 'fileWorkflow'] }),
+  process_media: spec('auto', { promptRoles: ['managedFile', 'fileWorkflow'] }),
   transcribe_audio: spec('auto', { platforms: ['android', 'ios'] }),
   write_file: spec('auto', { promptRoles: ['managedFile'] }),
   mini_app_pack: spec('auto', { promptRoles: ['managedFile'] }),
   mini_app_read: spec('auto', { effect: 'read' }),
   run_js: spec('auto'),
+  run_workspace: spec('ask', {
+    delegatable: false,
+    platforms: ['ios', 'android'],
+  }),
   mcp_list_servers: spec('auto', { effect: 'read', delegatable: false }),
   mcp_get_server: spec('auto', { effect: 'read', delegatable: false }),
   mcp_create_server: spec('ask', { autoApprovalEligible: false, delegatable: false }),
   mcp_update_server: spec('ask', { autoApprovalEligible: false, delegatable: false }),
+  history_search: spec('ask', {
+    effect: 'read',
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['application'],
+  }),
+  history_read: spec('ask', {
+    effect: 'read',
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['application'],
+  }),
+  session_list: spec('auto', { effect: 'read', delegatable: false, promptRoles: ['application'] }),
+  session_rename: spec('ask', { delegatable: false, promptRoles: ['application'] }),
+  session_set_model: spec('ask', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['application'],
+  }),
+  session_trash: spec('ask', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['application'],
+  }),
+  session_restore: spec('ask', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['application'],
+  }),
+  model_list: spec('auto', { effect: 'read', delegatable: false, promptRoles: ['application'] }),
+  provider_list: spec('auto', { effect: 'read', delegatable: false, promptRoles: ['application'] }),
+  settings_get: spec('auto', { effect: 'read', delegatable: false, promptRoles: ['application'] }),
+  settings_update: spec('ask', { delegatable: false, promptRoles: ['application'] }),
+  usage_summary: spec('auto', { effect: 'read', delegatable: false, promptRoles: ['application'] }),
+  workspace_get: spec('auto', { effect: 'read', delegatable: false, promptRoles: ['application'] }),
+  workspace_set: spec('ask', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['application'],
+  }),
+  diagnose_issue: spec('ask', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['application'],
+  }),
+  service_connect: spec('auto', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['application'],
+  }),
 } as const satisfies Record<string, BuiltInToolSpec>;
 
 export type BuiltInToolCapabilityId = keyof typeof BUILT_IN_TOOL_CATALOG;
@@ -276,22 +361,20 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] =
     ...BUILT_IN_TOOL_CATALOG[capabilityId],
   }));
 
+function promptRoleIds(role: BuiltInToolPromptRole): ReadonlySet<string> {
+  return new Set(
+    BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
+      descriptor.promptRoles?.includes(role) ? [descriptor.capabilityId] : [],
+    ),
+  );
+}
+
 const PROMPT_ROLE_TOOL_IDS: Readonly<Record<BuiltInToolPromptRole, ReadonlySet<string>>> = {
-  citableWeb: new Set(
-    BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
-      descriptor.promptRoles?.includes('citableWeb') ? [descriptor.capabilityId] : [],
-    ),
-  ),
-  office: new Set(
-    BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
-      descriptor.promptRoles?.includes('office') ? [descriptor.capabilityId] : [],
-    ),
-  ),
-  managedFile: new Set(
-    BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
-      descriptor.promptRoles?.includes('managedFile') ? [descriptor.capabilityId] : [],
-    ),
-  ),
+  application: promptRoleIds('application'),
+  citableWeb: promptRoleIds('citableWeb'),
+  office: promptRoleIds('office'),
+  managedFile: promptRoleIds('managedFile'),
+  fileWorkflow: promptRoleIds('fileWorkflow'),
 };
 
 export function builtInToolsWithPromptRole(role: BuiltInToolPromptRole): ReadonlySet<string> {

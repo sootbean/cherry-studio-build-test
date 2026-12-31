@@ -1,3 +1,6 @@
+import { Portal } from '@ui/components/portal';
+import { useNavigationOverlay } from '@ui/components/portal/overlay-navigation';
+import { useFoldRegionLayout } from '@ui/layout/fold-region';
 import { useEffect } from 'react';
 import {
   AccessibilityInfo,
@@ -8,26 +11,29 @@ import {
   View,
 } from 'react-native';
 
-import { useFoldRegionLayout } from '../../../layout/fold-region';
-import { Portal } from '../../portal';
-import { useNavigationOverlay } from '../../portal/overlay-navigation';
 import type {
   FeatureGuideOverlayProps,
   GuideAnchorRect,
+  GuideSpotlightPadding,
   GuideSpotlightShape,
   SpotlightCutoutRect,
 } from '../feature-guide.types';
 import { GuidePopover } from '../guide-popover';
 import { SpotlightOverlay } from '../spotlight-overlay';
 
-const DEFAULT_PADDING = 6;
+const SPOTLIGHT_PADDING_PX: Record<GuideSpotlightPadding, number> = {
+  none: 0,
+  default: 6,
+  wide: 8,
+};
 const ROUNDED_RADIUS = 12;
 
 function toCutoutRect(
   anchor: GuideAnchorRect,
   shape: GuideSpotlightShape,
-  padding: number,
+  paddingPreset: GuideSpotlightPadding,
 ): SpotlightCutoutRect {
+  const padding = SPOTLIGHT_PADDING_PX[paddingPreset];
   const x = anchor.x - padding;
   const y = anchor.y - padding;
   const width = anchor.width + padding * 2;
@@ -67,7 +73,7 @@ export function FeatureGuideOverlay({
   onPrimaryPress,
   onRemeasure,
   onSkipPress,
-  padding = DEFAULT_PADDING,
+  padding = 'default',
   placement = 'auto',
   shape = 'rounded',
   testID = 'feature-guide-overlay',

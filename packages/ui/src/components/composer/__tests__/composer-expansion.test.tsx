@@ -1,8 +1,8 @@
+import { duration, easing } from '@ui/motion';
 import { useLayoutEffect } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { duration, easing } from '../../../motion';
 import {
   ComposerExpansion,
   ComposerExpansionBackground,
@@ -55,6 +55,7 @@ jest.mock('react-native-reanimated', () => {
       return outStart + (outEnd - outStart) * ratio;
     },
     useAnimatedStyle: (factory: () => object) => factory(),
+    useAnimatedRef: () => React.useRef(null),
     useSharedValue: (initial: unknown) =>
       React.useRef({
         current: initial,
