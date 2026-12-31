@@ -1,1 +1,0 @@
-export const PROVIDER_LIST_STALE_TIME = 1000 * 60 * 5;

@@ -1,1 +1,482 @@
-AGENTS.md
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+@AGENTS.md
+
+## Project Overview
+
+Provenance is a multi-platform emulator frontend for iOS/tvOS supporting 60+ retro gaming systems. Written primarily in Swift with Objective-C/C++ bridge layers for emulator cores.
+
+## Build & Development
+
+### Prerequisites
+- Xcode 16.x or Xcode 26+ (use `xcode-select -p` to confirm active version; both are supported)
+- Ruby + Bundler (for fastlane)
+- `make setup` to install all dependencies
+
+- Minimum targets: iOS 17+, tvOS 17+ mandatory. macOS today = "Designed for iPad" (the iOS binary on Apple Silicon); a native macOS target is planned (see docs/superpowers/specs/2026-08-07-macos-visionos-strategy-design.md). Mac Catalyst is NOT supported. visionOS/watchOS/Linux: SPM packages declare them — keep code compiling with guards, but no app ships for them.
+
+### Code Signing
+Copy `CodeSigning.xcconfig.sample` to `CodeSigning.xcconfig` and fill in your developer account details.
+
+### Building
+```bash
+make open          # Open Provenance.xcworkspace in Xcode
+make ios           # Update submodules + build iOS
+make tvos          # Update submodules + build tvOS
+make update        # Pull + update submodules + install gems
+make test          # Run tests via fastlane
+```
+
+**Azahar native artifact preparation:** before opening or resolving the shipping workspace, run
+`make prepare-azahar AZAHAR_SLICE=ios` (or `ios-sim`, `tvos`, `tvos-sim` for the intended destination).
+`make open` prepares iOS by default. The command reuses the native slice cache and packs its XCFramework;
+SwiftPM owns the wrapper, bridge, Core.plist and migrator test targets. Tuist's `make dev-azahar` performs
+the same preparation through `dev-generate`. Native engine changes require preparing again before building.
+Arm64 simulator builds require `ARCHS=arm64` or `EXCLUDED_ARCHS=x86_64` at the build invocation level.
+
+**Dolphin native artifact preparation:** run `make prepare-dolphin DOLPHIN_SLICE=ios`
+(or `tvos` for a tvOS device) before resolving the shipping workspace. `make open`
+prepares both Azahar and Dolphin. Shipping and Tuist share `PVDolphin-Dynamic`;
+SwiftPM owns the bridge, wrapper, Core.plist, Config and Sys resource bundles.
+`make dev-dolphin` prepares its selected slice before generating Tuist.
+
+**PPSSPP:** shipping and Tuist share `PVPPSSPP-Dynamic`. SwiftPM compiles the native
+engine, its dependencies and the Swift/ObjC++ wrapper, and owns Core.plist and PSP
+assets. No CMake/Xcode project preparation is needed. `make dev-ppsspp` opts into
+the native focused iOS device app; Thin retains the independent libretro core.
+The checked-in FFmpeg XCFramework includes arm64 device and simulator slices for
+iOS and tvOS. Rebuild it with `Scripts/cores/build_ppsspp_ffmpeg.sh`; the legacy
+codec headers stay private to PPSSPP.
+
+Build from Xcode: open `Provenance.xcworkspace` and select a scheme. Start with `Provenance-Lite` (fastest build) before moving to `Provenance-Release` or `Provenance-XL (Release)`.
+
+**Note:** Initial builds may fail because some source files are generated lazily at compile time. Retry if Xcode gets the build order wrong on first build.
+
+### Schemes
+- **Provenance-Lite (AppStore)** — internal test build only: never published to the App Store and has no users. Not release-gated; don't spend effort on Lite-only upgrade or migration paths (it has its own `lite.realm` since 766c3605ac, with no seed from `default.realm`, by design). Keep it compiling because it's a fast build to validate against.
+- **Provenance (AppStore)** — standard release
+- **Provenance-XL (Release)** — includes more RetroArch and native cores, not really used but should be kept updated regardless
+- Each is a multi-platform target for iOS, tvOS and macOS Catalyst, and macOS where available. iOS and tvOS are our primary focus with possible future other Apple platform support
+
+### CI
+GitHub Actions (`.github/workflows/build.yml`) builds all target variants on push/PR to `develop` and `master`.
+
+- **CI cache can shadow source changes.** `actions/cache@v4` caches `Cores/`, `CoresRetro/`, `Dependencies/`, `PVRcheevos/` for submodule speed. A post-restore step runs `git checkout HEAD -- Cores CoresRetro Dependencies PVRcheevos` to un-shadow parent-repo-tracked files. If a CI build ignores your source changes, check that this step ran successfully.
+
+- **xcbeautify hides Run Script output — don't debug CI from the console log.** The build pipes through `2>&1 | tee /tmp/xcodebuild.log | xcbeautify`, and xcbeautify filters out Run Script phase output. `GetModule:` / `MakeFrameworks:` lines therefore never appear in `gh run view` or `gh api .../jobs/<id>/logs`, even when the script ran fine — an empty grep means "filtered", not "never ran". Those lines exist only in the raw log, which is uploaded on failure as artifact `xcodebuild-log-<IPA_NAME>` (3-day retention):
+
+  ```bash
+  gh run download <run-id> -n xcodebuild-log-Provenance-iOS
+  ```
+
+  The failure-report step also prints, in order: `: error:` diagnostics, the `The following build commands failed:` block, and the last 100 raw lines. It greps `": (fatal )?error:"` with a **leading colon** on purpose — a bare `"error:"` also matches ObjC selectors like `loadStateToFileAtPath:error:` inside `-Wincomplete-implementation` warnings, which floods the report and buries the real errors. Run Script failures (e.g. "Generate Frameworks" exiting non-zero) produce no `error:` line at all and surface *only* in the `build commands failed` block.
+
+- **Symbolicating a crash log.** `release.sh` (local and `testflight.yml`) copies each archive's dSYMs to `build/export/<version>-<build>/dSYMs/<ios|tvos>/` and uploads them to Sentry (`provenance-emu/provenance`, needs `SENTRY_AUTH_TOKEN` or `~/.sentryclirc`; a failed upload only warns). Sentry's crash handler is off, so crashes arrive via MetricKit and on-device `.ips` files. To symbolicate by hand, match the `.ips` binary UUID to a dSYM (`dwarfdump --uuid <x>.dSYM`), then `xcrun atos -arch arm64 -o <x>.dSYM/Contents/Resources/DWARF/<name> -l <load address> <address>` (frames in an embedded framework need that framework's dSYM). Prebuilt binaries — libretro buildbot `*.libretro.framework`, ffmpeg, MoltenVK, Sentry, `PVlibDolphin-ios` — ship no dSYM and stay unsymbolicated.
+
+- **Sideload feed (AltStore/SideStore).** `sideload-feed.yml` writes `apps.json` into the `provenance-emu.github.io` repo's `static/`; that repo's `gh-pages.yml` (Hugo) publishes it to `provenance-emu.com/apps.json`. Three things must agree with the IPA or SideStore refuses the install:
+  - `bundleIdentifier` is `org.provenance-emu.provenance` (alpha: `.alpha`), from `ORG_IDENTIFIER` in `Build.xcconfig`. The source's own `identifier` (`com.provenance-emu.provenance.altstore` / `.sidestore`) is a different thing and must not change.
+  - `build.yml`'s "Fakesign app" step fills the `$(APP_GROUP_IDENTIFIER)`, `$(ICLOUD_CONTAINER_IDENTIFIER)` and `$(CFBundleIdentifier)` placeholders of `Provenance-AppStore.entitlements` from the built Info.plist before `ldid`; a new build-setting placeholder in that file needs a line there.
+  - A stale live feed (compare `buildVersion` with the alpha release) means the site deploy failed, not the feed job. Hugo is pinned to 0.169.0 there because 0.170 dropped the extended build the theme's Sass needs. `gh workflow run sideload-feed.yml --ref develop` regenerates the feed by hand.
+
+## Architecture
+
+### Module Structure
+The app is split into ~26 `PV*` Swift Package frameworks. Key modules:
+
+- **PVAppIntents** — Siri and App intents
+- **PVAudio** — Swift audio apis
+- **PVCheevos** — RetroAchievements API integration
+- **PVCoreAudio / PVAudio** — Audio engine and playback
+- **PVCoreBridge** — Protocol/bridge between app and emulator cores
+- **PVCoreSDK** — shared core products live in https://github.com/Provenance-Emu/PVCoreSDK. Update standalone wrapper pins first, then align host manifests, Xcode, Tuist, Mupen XcodeGen and locks. Run `python3 Scripts/audits/check_core_sdk.py /path/to/PVCoreSDK` with the rcheevos submodule initialized to check revisions and PPSSPP header parity.
+- **PVCoreBridgeRetro** — RetroArch-specific core bridge
+- **PVCoreLoader** — Dynamic loading of emulator core packages
+- **PVEmulatorCore** — Base classes for emulator implementations
+- **PVFeatureFlags** — Feature flags manager
+- **GamepadKit** (separate repo, github.com/Provenance-Emu/GamepadKit, shared with iFly and iCube) — the synthesized extended gamepad for pads the system exposes without one (Switch Online SNES/N64/Mega Drive pads, plain USB/Bluetooth HID pads): name tables, positional fallback, pad family, wrap rules, pause triggers, the wrapping `PhysicalProfileController` (Objective-C name `GPKPhysicalProfileController`, which `PVIsPhysicalProfileController` looks up). Provenance's choices are `PhysicalProfileConfiguration.provenance` in PVSupport (`Controller/PhysicalProfile/ProvenancePhysicalProfile.swift`); `PVControllerManager` holds the wrappers. Change the package there, run its **Release XCFramework** workflow, then bump the requirement in the separate `Provenance-Emu/PVCoreSDK` root manifest (PVSupport) and `PVUI/Package.swift` and the pin in `Provenance.xcworkspace`'s `Package.resolved` by hand
+- **PVHashing** — ROM file hashing for identification
+- **PVHelp** (separate repo, github.com/Provenance-Emu/PVHelp, shared with iCube) — wiki navigation, page fetch/cache and GitBook preprocessing. App-neutral: Provenance's URLs, page paths and offline SUMMARY.md are `ProvenanceWiki` in PVUIBase (`Resources/WikiContent`)
+- **PVJIT** — JIT compilation support for emulator cores
+- **PVLibrary** — Data models, Realm persistence, game database, CloudKit sync
+- **PVLogging** — Logging infrastructure (CocoaLumberjack-based)
+- **PVLookup** (separate repo, github.com/Provenance-Emu/PVLookup, shared with iFly and iCube) — game metadata, artwork and cheat lookup over libretrodb, OpenVGDB, TheGamesDB, ShiraGame and the libretro cheat database. Ships no database bytes (see "Lookup databases" below). Change it there, tag a release, then bump the pin in `Provenance.xcworkspace`'s `Package.resolved` by hand
+- **PVLibrarySnapshot** (separate repo, github.com/Provenance-Emu/PVLibrarySnapshot, shared with iCube and iFly) — the App Group snapshot and cover JPEGs the tvOS Top Shelf reads. Provenance's configuration (app group, `provenance://open?md5=` launch URL) is `PVLibrarySnapshotConfig` in PVAppIntents; PVUIBase `LibrarySnapshotWriter` (tvOS only for now) writes it from `WidgetDataWriter.writeFromRealm()`. Widgets and Quick Look still read `PVLibrarySnapshotLegacy` (`widget.*` keys), whose type names collide with the shared package's: no file may import both
+- **PVNetplay** — Central netplay support code for retroarch and game center
+- **SkinKitBezels / SkinKitBezelsUI** (in the SkinKit repo, github.com/Provenance-Emu/SkinKit, shared with iCube and iFly) — the TV around the game picture: selection rules, bundled TVs, image bezels, The Bezel Project, the pause-menu strip and the picker. It runs no shader and stores nothing itself. Provenance's side is `ProvenanceBezels.swift` in PVUIBase `ExternalDisplay/` (the `Defaults` keys and `DefaultsBezelSettings`, `ProvenanceBezels.configure()`, scene to `ResolvedShader`); the renderer and emulator glue stay in PVUIBase. Change the package in SkinKit, then bump the revision in `PVUI/Package.swift` and consumer locks. Check the PVTouchOverlay range in the separate PVCoreSDK root manifest before moving to a new minor version. Design: `docs/superpowers/specs/2026-11-19-shared-bezel-module-design.md`
+- **PVPLlists** — Core and System plist processing and other serializer
+- **PVPatching** — ROM/disc patches (IPS, IPS32, BPS, UPS, PPF, xdelta3): import, matching, cache, Patch Applier, patch creation, online catalog
+- **PVPatchEngine** — the streaming patch engine uses bounded memory, 64-bit offsets and vendored Apache-2.0 xdelta3. iCube and iFly pin [PVPatchEngine](https://github.com/Provenance-Emu/PVPatchEngine) directly. Provenance uses it through [PVPatching](https://github.com/Provenance-Emu/PVPatching).
+  - After tagging the engine, update the iCube and iFly manifests and the external PVPatching manifest. Publish the updated PVPatching XCFramework.
+  - Update the exact PVPatching pins in the PVLibrary and mGBA wrapper repositories, then advance the `PVLibrary` and `Cores/mGBA` gitlinks and resolve the workspace locks together.
+  - Keep the engine import in PVPatching’s `Sources/PVPatching/Engine/EngineBridge.swift` to avoid collisions with `PatchFormat`, `PatchError` and `PatchProgress`.
+- **PVPrimitives** — Base data types shared across modules
+- **PVSystems** (separate repo, github.com/Provenance-Emu/PVSystems) — `SystemIdentifier` and per-system metadata (TheGamesDB/libretrodb/OpenVGDB IDs, RetroAchievements console IDs, per-game BIOS manifest). Shared with iCube and iFly: change it there, tag a release, then bump the pin in `Provenance.xcworkspace`'s `Package.resolved` by hand
+- **PVQuicklookSupport** — iOS and macOS Quicklook api support code
+- **PVRcheevos** — RetroAchievements C client integration
+- **PVSettings** — User preferences
+- **PVShaders** — video filters: Provenance's hand-written Metal filters, the bundled libretro slang library (runtime in `PVSlangRuntime`), filter catalog/selection store, previews, non-linear stretch
+- **PVSupport** — Shared utilities
+- **PVThemes** — UI Theming Support
+- **PVTouchOverlay** — Programmatic on-screen controller: layout families, live editor, shared touch primitives
+- **PVUI** — SwiftUI-based shared UI components
+- **PVWidgets** (separate repo, github.com/Provenance-Emu/PVWidgets, shared with iCube and iFly) — the home screen game list widgets: grid and list drawn from the widget's real size (`WidgetLayoutEngine`), the Show and Layout options on the edit screen, cover decoding. Provenance's side is `Extensions/ProvenanceWidgets/Widgets/ProvenanceFeedWidgets.swift` (`ProvenanceWidgetDataSource` reads the `widget.*` app group keys, `ProvenanceWidgetTheme`). Its lists are Recently Played, Continue, Favorites and Recently Added; Continue is the newest save state of each game (`widget.continueGames`, written by `WidgetDataWriter.writeFromRealm()` through `WidgetContinueSelection`), and its entries carry a `saveStateID` so a tap opens `provenance://open?saveStateId=`. Lock Screen, StandBy, stats and Live Activity widgets are still drawn in the extension. Change the package there, tag a release, then bump the pin in both `Package.resolved` files by hand
+- **PVWebServer** (separate repo, github.com/Provenance-Emu/PVWebServer, shared with iCube and iFly) — the Network.framework HTTP and WebDAV server, both on one port. Change it there, tag a release, then bump the requirement in `PVLibraryServices/Package.swift` and the pin in `Provenance.xcworkspace`'s `Package.resolved` by hand
+- **PVWebServerHost** (PVLibraryServices) — Provenance's side of the web server: `PVWebServerManager`, the port map, the file-manager page and its routes, the debug API. App code imports this, never `PVWebServer`, whose `PVWebServer` class shares the module's name
+
+### Emulator Cores (`Cores/`)
+Each core lives in `Cores/<CoreName>/` and typically contains:
+- A git submodule with the upstream emulator source
+- An Xcode project (`PV<Core>.xcodeproj`) and/or `Package.swift`
+- A bridge layer (`PV<Core>Core/`) with `PV<Core>CoreBridge+Controls.mm` (Objective-C++) connecting the emulator to `PVCoreBridge`
+
+Cores depend on `PVEmulatorCore`, `PVCoreBridge`, `PVSupport`, `PVObjCUtils`, and `PVLogging` via relative SPM paths.
+
+RetroArch-based cores live in `CoresRetro/RetroArch/` and use `PVCoreBridgeRetro`.
+
+**Core taxonomy — not every `Cores/PV*` directory is an active shipping core.**
+- **Active native PV* cores** (custom forks or long-supported legacy we
+  actively extend): Azahar, Dolphin, FCEU, Genesis-Plus-GX, Mednafen,
+  Mupen64Plus, ProSystem, snes9x, Stella, plus mGBA, PicoDrive and TGBDual
+  for native-only features. Source of truth:
+  `docs/superpowers/specs/2026-10-10-core-audit.md` (KEEP rows). Retired
+  cores live on as `PVCore.retiredCores` entries (`RetiredCoreMigration`,
+  `RetiredBatterySaveMigration`); `Cores/Debug` stays for its `PVDebug.c` simulator stub; no new `Cores/` project without an audit row.
+- **Deprecated native cores** (`PVCore.deprecatedCores`): Atari800, Bliss,
+  CrabEMU, Gambatte and VisualBoyAdvance-M still ship because they shipped in
+  3.3.x and users have save states on them that the libretro dylibs cannot
+  load, but the libretro cores are the recommended choice. Pickers label them "(Deprecated)" and sort them last;
+  nothing migrates away from them. Don't extend them.
+- **Pruned (2026-10, `feature/prune-dead-cores`):** 27 `Cores/` projects that
+  duplicated a libretro buildbot dylib or were never wired were deleted:
+  PokeMini, VirtualJaguar, O2EM, Desmume2015, melonDS, BeetlePSX, DosBox, DuckStation,
+  FreeIntv, GameMusicEmu, Gearcoleco, JollyGoodEmulation, Mini_vMac, Mu,
+  Mupen64Plus-NX, Play, Potator, Reicast, Sudachi, VecX, Yabause, fuse, opera,
+  pcsx_rearmed, sm64ex, snesticle, supergrafx. Their games run on the thin
+  wrapper through the replacement table in `PVCore.swift` where a replacement exists (17
+  entries); cores that were disabled or never shipped have no entry.
+- **Rule of thumb:** if a libretro buildbot dylib already serves the
+  core and the thin wrapper handles it, fix the thin wrapper (or the
+  upstream dylib via Provenance fork), not a native PV* shell.
+  The whole point of the thin wrapper is to make those cores feel
+  basically native without per-core PV* maintenance.
+
+**Wrapper platform defaults — patch the right file:**
+- **Both iOS and tvOS** now default to the THIN libretro wrapper
+  (`PVCoreBridgeRetro/Sources/PVLibRetro/PVThinLibretroFrontend.mm`
+  + `PVThinLibretroCore*.swift`). dlopen + function pointers against
+  the libretro buildbot dylibs; no full RetroArch runtime.
+- **PPSSPP runs on the THIN wrapper, on Vulkan** (no force-route since `2f09fd7802`, 2026-05-28). On GLES, PPSSPP spawns its own render thread (`useEmuThread = GPUCORE_GLES`) that never has a current EAGL context, so GL can't work on thin; `GET_PREFERRED_HW_RENDER` returns Vulkan for PSP and GL is rejected (`e66b2a28a4`, `79a091c4b2`), with `context_reset` deferred until after `retro_load_game`. A failed deferred Vulkan setup now fails the load, and fence waits are bounded (`f87b9d17e1`).
+- **Thin `rendersToOpenGL` is true for every HW-render core, Vulkan included.** `PVThinLibretroFrontend` returns `_hwRenderRequested`, so a Vulkan core takes the "OpenGL" branch of `PVMetalViewController.draw(in:)` and never reaches the software-upload path. `rendersToVulkan` is the one that distinguishes them.
+- **Thin core options are replayed at boot, not read on demand.** The frontend holds option values only in memory; `PVThinLibretroCore.applyPersistedCoreOptions()` pushes the saved ones in from `afterCoreInitBlock` (after `retro_init`, before `retro_load_game`). The UI stores a switch state or a choice *label*; `ThinCoreOptionDefinition.rawValue(forStored:)` maps it to the core's value. A replay that never finishes booting is skipped once on the next launch.
+- The thick RetroArch wrapper (full in-process RetroArch, `PVRetroArch.framework`) has been removed; every libretro core runs on thin. What remains under `CoresRetro/RetroArch/` serves thin: `Core.plist` (the libretro core list, bundled via the `PVCoreLoader` resource symlink `RetroArchCore.plist`), `scripts/` (dylib download/packaging, `cores.yml`), `modules/` and `libretro-super`. A core from that list is available (`PVCore.hasCoreClass`) only when its `<name>.libretro.framework` is in the app bundle. Its top-level `com.provenance.core.retroarch` entry (the old launcher) is `PVDisabled`; its `PVRetroArch.PVRetroArchCoreCore` principleClass strings stay because `PVCoreFactory` keys on them.
+- **Thin netplay is libretro netpacket (env 78) only** — cores that register it (gpSP, melonDS DS) get netplay; RetroArch rollback netplay went with the RetroArch runtime. `NetpacketTransport` (PVNetplay) carries packets over framed TCP; `PVThinLibretroFrontend` hands every netpacket callback to the core on the emulation thread from a per-frame pump before `retro_run`, never from the network queue. Hosts advertise Bonjour `_provenance-np._tcp`, which must stay listed in every app Info.plist's `NSBonjourServices`. Cores with their own netplay socket (Dolphin ENet, mGBA, Mednafen, PPSSPP ad hoc) set `netplayAdvertisesOwnRoom = false` (the default) and `PVNetplayManager.host(settings:game:)` publishes the room for them (`NetServiceRoomAdvertiser`); TXT keys live in `NetplayRoomTXTRecord`. Without that, a LAN room is invisible to Browse.
+- **Thin wrapper gaps:** deferred Vulkan context setup (GL is now eagerly activated; Vulkan still deferred). BIOS files synced from `BIOSPath` into system directory before `retro_load_game`. `ScalingMode` integration works (via `PVMetalViewController` + DeltaSkin skin container). Fast-forward wired (`setGameSpeed:` override syncs `_speedMultiplier` + `_audioPaused`).
+
+### App Targets
+- **Provenance/** — Main iOS app
+- **ProvenanceTV/** — tvOS-specific app target
+- **Extensions/** — Spotlight indexing, TopShelf (tvOS)
+
+### Persistence
+- **Realm** for local metadata, game library, and CloudKit record IDs
+- **CloudKit** for syncing ROMs, save states, and BIOS files across devices
+- Realm objects are thread-confined: pass Object IDs or freeze objects for cross-thread access (see DEVELOPER.md for patterns)
+
+### Key Patterns
+- CloudKit syncers manage records by directory scope (ROMs, Save States, BIOS) with deterministic record IDs
+- Emulator cores are loaded as dynamic packages at runtime via `PVCoreLoader`
+- Controller input mapping is handled per-core in `*Bridge+Controls.mm` files
+
+## Important Conventions
+
+- The `develop` branch is the main development branch
+- Emulator core submodules are in `Cores/<name>/<upstream-submodule-dir>` — avoid modifying third-party upstream source directly
+- Each PV* module is a standalone Swift Package with its own `Package.swift`
+- The top-level `Package.swift` is minimal (legacy SPM support for PVLibrary only); the real build system is the Xcode workspace
+- Build variants (Lite/Standard/XL) differ in which cores are included; see `CoresRetro/RetroArch/Scripts/` for core lists per target
+
+### Build & toolchain gotchas
+
+- **Most workspace `.xcodeproj`s list sources explicitly** (e.g. the remaining native core projects), so a new file compiles in SwiftPM yet breaks the archive build. `Scripts/audits/check_pbxproj_sources.py` (CI: `xcode-project-sources.yml`) flags a source file sitting beside compiled ones that its project doesn't reference.
+- **Every script under `Scripts/` or `CoresRetro/RetroArch/scripts/` must be in `Scripts/maint/jobs.toml`** (as a job, or under `[ignore]`); `maint.yml` fails PRs that add an unregistered one. `make maint` (dashboard) / `python3 Scripts/maint/maint.py status` show which generated files are stale. Scripts that find the repo root from their own path sit two levels deep (`Scripts/<category>/`).
+- **Prebuilt core engines fall back to source.** A core whose `Package.swift` declares `let engineRelease = (...)` (Stella so far) links the engine from its `Provenance-Emu/Core-<Name>` release only when that release was built from the commit the engine submodule is checked out at; otherwise it compiles the submodule. `PV_SOURCE_CORES=all|none|Stella,FCEU` overrides it (Xcode caches manifests: after changing it, File > Packages > Reset Package Caches). The manifest cache is keyed on the manifest text and environment, not the submodule checkout, so after moving an engine submodule locally run `eval "$(Scripts/cores/prebuilt_cores.py --shell)"` before building (it rewrites `PV_AUTO_SOURCE_CORES` each run and leaves `PV_SOURCE_CORES` alone), or reset package caches; otherwise the previous prebuilt/source choice sticks. CI runs `Scripts/cores/prebuilt_cores.py --github-env`, which also forces source when the pinned release tag doesn't exist. After bumping an engine submodule, publish the Core-<Name> release and update `engineRelease` (version and revision).
+- **PVUI cannot build inside a git worktree.** The PackageBuildInfo plugin reads `.git/HEAD`; a worktree's `.git` is a file. Run PVUI tests from an rsync'd copy with a fake `.git/HEAD` and submodule symlinks (see the Phase 1 overlay plan, Global Constraints).
+- **`gh issue list` has no `--sort` flag.** Use `gh issue list --search "sort:created-desc"` or `gh issue list --json number,title,createdAt --jq '.'` for sorted/filtered queries.
+
+### Dev workspace (Tuist)
+
+A second, generated workspace for fast iteration. `Provenance.xcodeproj` still ships
+(CI, fastlane, release.sh). Spec: `docs/superpowers/specs/2026-10-10-dev-workspace-design.md`.
+
+- **Generate / open:** Tuist 4.200.0 is pinned in `.mise.toml`. Run `mise exec -- tuist generate --no-open`
+  (or `make dev-generate`) from the repo root; `make dev` also opens `Provenance-Dev.xcworkspace`.
+  Generated files (`Provenance-Dev.xcworkspace`, `Dev/Provenance.xcodeproj`, `Dev/Derived`) are
+  gitignored. Never commit them. The Tuist project is named `Provenance` and lives in `Dev/`
+  because `Build.xcconfig` derives bundle ids, the app group and the iCloud container from
+  `$(PROJECT_NAME:lower)`.
+- **Focused apps:**
+  - `Provenance-Dev-UI`: mGBA, Stella, snes9x.
+  - `Provenance-Dev-Thin`: no native cores; 4 libretro dylibs (mednafen_psx_hw, mupen64plus_next, snes9x, ppsspp).
+  - `Provenance-Dev-Azahar`: Azahar.
+- `Provenance-Dev-EmuThree` (opt-in, iOS device): `make dev-emuthree` uses the same
+  `PVEmuThree-Dynamic` SwiftPM product as shipping. The package compiles the legacy engine
+  and bridge sources and selects the arm64 iOS/tvOS device or simulator vendor slice;
+  no core Xcode project is needed. Rebuild those slices with
+  `python3 Scripts/cores/build_emuthree_vendors.py`.
+  - `Provenance-Dev-Dolphin` (opt-in, device only): `Cores/Dolphin/Package.swift` wraps
+    `PVlibDolphin.xcframework` as a `.binaryTarget`. SwiftPM will not load the package until
+    `build_slice.py dolphin <slice>` has produced the xcframework, so `make dev-dolphin` runs it first
+    and sets `TUIST_DEV_DOLPHIN=1`; without that variable the app and package are not in the generated
+    project (CI never sets it). The ObjC++ target reaches the Swift module through the runtime
+    (`#if SWIFT_PACKAGE` in `PVDolphinCore.mm`), because SwiftPM can't build the mixed target as one.
+
+  Build with `make dev-ui|dev-azahar|dev-thin` (derived data in `build/dev-dd`; override with
+  `DEV_DERIVED=`). Each app is one iOS+tvOS target with bundle id
+  `org.provenance-emu.provenance.dev.<slug>`.
+- **Simulator builds are ad-hoc signed by `Dev/Config/Dev.xcconfig`.** Never pass
+  `CODE_SIGNING_ALLOWED=NO` to a dev build: the app then dies in dyld on the unsigned embedded
+  MoltenVK.
+- **Dev apps are arm64-only; Intel is unsupported** (decided 2026-10-12: no Intel Mac runs a
+  supported Xcode). `DevSettings` sets `EXCLUDED_ARCHS[sdk=*simulator*] = x86_64` for every focused
+  app, and the Makefile, harness and both CI workflows also pass `EXCLUDED_ARCHS=x86_64` to
+  xcodebuild, because a project setting never reaches package targets (CI kept compiling x86_64
+  for every package without it). Prebuilt cores need no x86_64 slice and SwiftPM core targets need
+  no per-arch source lists. Don't add x86_64 workarounds (stubs, generic-source fallbacks) here.
+- **The dev workspace has no committed Package.resolved, so it resolves the newest remote
+  packages.** Anything that only works because `Provenance.xcworkspace`'s resolved file pins an
+  older version breaks here first. Fix such breaks with a version cap in the declaring package,
+  not with xcodebuild flags.
+- **Helpers:** `Tuist/ProjectDescriptionHelpers/` holds `CoreProduct` (the core table),
+  `FocusedApp` (the target template plus `FocusedApp.all`), `LibretroCores` and `DevSettings`. Tuist
+  only finds helpers at `<root>/Tuist/ProjectDescriptionHelpers`; don't add a `Dev/Tuist/`.
+- **How cores get in:**
+  - SwiftPM dynamic cores are embedded with `.package(product:, type: .runtimeEmbedded)`.
+  - Cores from a hand-maintained `Cores/<X>/*.xcodeproj` are linked by `-framework <Product>` in `OTHER_LDFLAGS`.
+    That project is referenced from `Workspace.swift` (Xcode then builds it as an implicit dependency),
+    and the "Embed core frameworks" post script copies and signs the framework. Tuist can't
+    depend on targets of projects it doesn't generate.
+- **Libretro dylibs per app:**
+  - `FocusedApp.libretro` names (cores.yml) become a pre script calling
+    `CoresRetro/RetroArch/scripts/get-modules.sh --urls <file>`, plus a post script running
+    `make_frameworks_retroarch.sh` and `validate_frameworks.sh`.
+  - `--urls` keeps its own state dir (`modules_compressed/<iOS|tvOS>-urls-<sha12>`) and never prunes the shared `modules/`.
+  - The buildbot dylibs are iOS-platform binaries and cannot `dlopen` in a simulator, so
+    **Provenance-Dev-Thin plays games on a device only**.
+- **Manifest checks:** `Scripts/dev/check_dev_manifest.sh` compiles the helpers against Tuist's
+  `ProjectDescription.framework` and checks three things: every libretro name is enabled in cores.yml,
+  every path exists, and no local package is declared twice. Prebuilt artefacts (e.g. `PVlibDolphin.xcframework`) are
+  required only for rows a `FocusedApp` uses.
+- **Harness:** `make dev-harness ROM=<path> TARGET=ui|azahar FRAMES=n CORE=<id> SIM_DEVICE=<udid|booted>`
+  builds the app, launches it with the `-PVHarnessROM`, `-PVHarnessCore`, `-PVHarnessFrames`,
+  `-PVHarnessOut` and `-PVHarnessExit` launch arguments, and copies `screenshot.png`, `frames.json`, `log.txt` (or
+  `error.txt`) to `build/harness/<Scheme>/`. `TARGET=thin` is refused (exit 2): Thin runs on a device only.
+  Synthetic test ROMs come from `Scripts/dev/make_harness_rom.py` (2600 and gba). Frame counts are
+  time-based estimates (`"frameCountSource": "estimated"`). Its first catch was a native Stella VFS
+  regression (`16da1e4c40`).
+- **Core slices:** `Scripts/cores/build_slice.py <azahar|dolphin> <ios|ios-sim|tvos|tvos-sim>
+  [--print-key|--force|--xcframework|--cache-dir DIR|--no-fetch|--upload]` builds, downloads or links one slice.
+  - The key is a content hash: submodule working tree (dirty edits bust the cache; `--force` rebuilds),
+    the nested commits HEAD records plus any nested repo checked out elsewhere (not
+    `submodule status --recursive`, whose list depends on which unused submodules are initialized),
+    build script and toolchain, flags, the exact Xcode build and SDK, and Azahar's MoltenVK slice.
+  - Dolphin keys only on the dolphin-ios paths its CMake build reads (`DOLPHIN_BUILD_PATHS`: top-level
+    CMake files, `Externals`, `Source/Core`, `Source/iOS/Library`, `ApprovedInis.json`), as HEAD tree
+    hashes plus dirty edits under them. iCube app commits and edits there no longer force a rebuild;
+    if the build starts reading a new path, add it to that list.
+  - The cache is `$PV_CORE_CACHE` or `~/Library/Caches/Provenance/cores/<core>/<slice>/<key12>/`.
+  - `--remote[=HOST]` (`make prepare-<core> REMOTE=1`, or `PV_CORE_REMOTE`) builds a miss on the Studio
+    (`studio-cable`, then `studio-runner`): the build inputs rsync to `~/Builds/pv-slices/<core>` there and
+    the framework comes back. Dolphin syncs only `DOLPHIN_BUILD_PATHS`, so iCube's 31 GB app tree stays home.
+  - On a hit, the legacy `build/xcframework/<Product>-<slice>.framework` path is a symlink into it.
+  - **Shared cache:** a local miss first downloads `<core>-<slice>-<key12>.zip` (32 MB for Azahar's
+    162 MB slice) from the `core-slices` release of public `Provenance-Emu/core-slices`
+    (`PV_CORE_SLICE_REPO` overrides); no asset or no network builds as before, `--no-fetch` /
+    `PV_CORE_FETCH=0` skips it. CI's "Share core slices" steps run `--upload` (needs the
+    `CORE_SLICES_TOKEN` secret; a no-op when the asset exists; keeps 6 keys per core and slice).
+    Keys only match on the same Xcode build, so keep the Studio runner and dev Macs on one Xcode.
+    Upload by hand only slices built with this Mac's Xcode: a `--remote` build uses the Studio's
+    while the key names this Mac's.
+  - Only `--xcframework` repacks the multi-slice xcframework (Dolphin's is repacked after every miss).
+    If its hard links fail, set `PV_CORE_CACHE` to a folder on the repo's volume.
+- **CI:** `build.yml` and `testflight.yml` cache `~/Library/Caches/Provenance/cores` per platform,
+  keyed on `build_slice.py --print-key`, and upload them to the shared cache. `dev-workspace.yml` smoke-builds `Provenance-Dev-UI` on
+  both simulators (Tuist via mise, which needs `GITHUB_TOKEN`).
+- **Pruning rule:** no new `Cores/` project without an audit row in
+  `docs/superpowers/specs/2026-10-10-core-audit.md`.
+
+### Azahar core build gotchas
+
+Moved to [`Cores/Azahar/CLAUDE.md`](Cores/Azahar/CLAUDE.md) — loads when working under `Cores/Azahar/`.
+
+### Metal rendering gotchas
+
+Moved to [`PVUI/CLAUDE.md`](PVUI/CLAUDE.md) (Metal, external display, bezels) — loads when working under `PVUI/`.
+
+### Shader / filter system
+
+Moved to [`PVShaders/CLAUDE.md`](PVShaders/CLAUDE.md) — loads when working under `PVShaders/`.
+
+### Lookup databases (PVLookup)
+
+- **The databases are fetched at build time, never committed.** `Scripts/lookup/databases.lock.json` pins five assets by sha256 on a `databases-YYYY-MM-DD` release of Provenance-Emu/PVLookup. Every app target (shipping xcodeproj "Script: Embed Lookup Databases", Tuist `DevSettings.embedLookupDatabasesScript`) runs `embed_lookup_databases.sh`, which fetches them into the gitignored `LookupDatabases/` (cache: `~/Library/Caches/PVLookupDatabases`) and copies the zips to the bundle ROOT, where PVLookup's default `LookupDatabases` source looks for `<file name>.zip` in `Bundle.main`. No `LookupDatabases.configure` call is needed. `make lookup-databases` fetches by hand.
+- **`fetch-lookup-databases.sh` is a copy of PVLookup's canonical script**; keep it identical. To bump the databases: publish a new release in the PVLookup repo, then update the lock file.
+- **The cheat database generator still lives here.** `make update-cheatdb` writes `build/cheatdb/libretro_cheats.sqlite.zip` for publishing as a PVLookup release asset; the app never builds from it.
+- **PVLookup logs through `PVLookupLog`**, routed into PVLogging by `LoggingBootstrapTask` on a serial queue: PVLogging's `log()` holds four `Logger` interpolations, and calling it at the bottom of a deep lookup overflowed a 512 KB concurrency stack in a Debug build (iFly).
+- **`PVLookupTypes` and `TheGamesDB` are not products.** Their imports in PVLibrary/PVUI resolve through the `PVLookup` product's transitive modules, as they always did.
+
+### Debugging emulator cores
+
+- **"Black screen" reports: ask for the `[NO-FRAME]` log line.** Five seconds after a successful boot with nothing presented, `PVEmulatorViewController+FirstFrameWatchdog` logs the presenter, render path, pause state, geometry and the GPU view's frame/visibility. Cores that draw to their own view (native Dolphin, PPSSPP, RetroArch `skipLayout`) trip it by design.
+- **Per-game core options depend on `CoreOptionsContext.currentGameMD5`.** It is set in `initCore()` before the core initializes and cleared in `quit`; `CoreOptional.currentGameMD5` defaults to it. Without it a core reads only the core-wide key and per-game overrides are silently ignored.
+- **flycast cannot be debugged with Xcode attached.** It installs `signal(SIGSEGV, ...)` for VRAM lazy-mapping; Xcode catches SIGSEGV and pauses, breaking the core. Use Console.app (filter `Process = Provenance`) for live logs OR `iOS Settings → Privacy & Security → Analytics → Analytics Data` for `.ips` crash files post-mortem.
+- **Sentry's `enableCrashHandler` is disabled** at `SentryBootstrapTask.swift:48` because its SIGSEGV handler conflicts with flycast's MMU path. Do NOT re-enable it. Crash telemetry flows through MetricKit instead.
+- **iPad MoltenVK surface_caps lie.** On iPadOS 26 with Stage Manager / adaptive scaling, `VkSurfaceCapabilitiesKHR.currentExtent` / `minImageExtent` / `maxImageExtent` ALL report `view.bounds × contentScaleFactor`, NOT the actual `CAMetalLayer.drawableSize`. They can differ (e.g. 2732×2048 vs 2092×1568). The authoritative source for iOS Vulkan is `metalLayer.drawableSize`. Never clamp against MoltenVK surface caps on iOS.
+- **libretro core option key prefixes don't always match the core name.** flycast's options are `reicast_*` (per `CORE_OPTION_NAME` in `shell/libretro/libretro_core_option_defines.h`). Always grep the core's `libretro_core_options.h` before guessing key names.
+- **Jaguar numpad uses keyboard input.** The upstream `virtualjaguar-libretro` core reads numpad buttons 0-9/*/# via `RETRO_DEVICE_KEYBOARD` (`RETROK_0`-`RETROK_9`, `RETROK_MINUS`, `RETROK_EQUALS`), NOT joypad buttons. Buttons 7-9/*/# have NO joypad mapping. The thin wrapper dispatches both keyboard events (via `_bridge.setKeyState`) and joypad presses for compatibility.
+
+### Code conventions
+
+- **Library storage: `LibraryLocation` owns the roots; never move library folders by hand.** `URL.documentsPath`/`cachesPath` and `LibraryLocation.current` share one launch-fixed precedence (stored `libraryLocation` → legacy `useAppGroups`, both snapshotted at launch). Flipping `useAppGroups` alone no longer moves files.
+  - Moves go through `LibraryMoveCoordinator` (PVFileSystem `LibraryMove/`): journaled in the app's Application Support, verified (size; MD5 under `ROMs/`+`BIOS/`), switched by writing the setting, and cleaned up on the *next* launch after a delta sweep.
+  - Leaving the App Group moves every top-level entry except hidden files, `.realm` names and the journal, including entries created after the move started. "Identical" means size **and** MD5, in every folder. A copy-phase conflict moves the destination's own file aside to `Conflicts/` and puts the live file at the real path; the post-switch sweep files a changed source under `Conflicts/`. Nothing is ever deleted or overwritten, and copies go through a hidden temp file and a rename.
+  - "RESET TO DEFAULT" must not touch `libraryLocation`/`useAppGroups`. Lite and the full app share the group, so a move keeps a copy while the other app still uses it.
+  - A folder picked in Files is `LibraryLocation.pickedFolder`: the security-scoped bookmark is `Defaults[.libraryPickedFolder]`, resolved once per launch by `LibraryLocation.pickedFolderAtLaunch` (never stopped; a failure is `.unavailable` and the UI offers re-pick / App storage / retry). It means two roots: `rootURL` for `ROMs/`, `BIOS/`, `System/` and `savesRootURL` for the five saves folders, which join the picked folder only when `includesSaves` is on. `LibraryFolderInspector` gates every pick (writable, not the library itself, not inside a moved folder). The journal is version 2 (`sourceFolder`, `destinationFolder`, `deduplicateByMD5`, `remaps`).
+  - Joining a folder that already has `.provenance-library.json` de-duplicates `ROMs/` and `BIOS/` by size + MD5 under any name; the resulting `remaps` must be applied to the database before cleanup deletes sources, so a remap applier (`LibraryPathRemapper`) has to be registered before `resumeIfNeeded()` (`PVGameLibrary.init` does this). iCloud-located picked folders are watched by `PickedFolderCloudWatcher`.
+- **Changing a game's MD5 goes through `GameRekey`, never a delete.** `PVGame.md5Hash` is the Realm primary key, so a ROM rewritten in place ("Replace the Original") needs a new row: `GameRekey.rekey(gameWithMD5:to:crc:fileSize:in:)` copies the game (keeping `id`), re-points saves, cheats, recents, patches, libraries and controller profiles, then raw-deletes the old row. `RomDatabase.delete(game:)` would delete the ROM file, saves and patches. The library MD5 is the importer's (`GameImporterDatabaseService.calculateMD5(forGame:)`, header-aware), not the raw file MD5. Replacing is blocked while iCloud Sync is on: another device's soft-delete of the old game removes the file at the shared path.
+- **Notification names — no magic strings.** Declare `FOUNDATION_EXPORT NSNotificationName const FooBarNotification;` in an ObjC `.h`, define in the matching `.mm`, mirror via `Notification.Name` extension in Swift referencing the same string. Posters reference the const; observers reference `Notification.Name.fooBar`. Single string literal lives in one `.mm` — never at a call site.
+- **Email in public-facing files / comments:** use `git@joemattiello.com` (SECURITY.md, README, GitHub issue comments, anything that ships publicly).
+- **ObjC categories in SwiftPM modules can be silently elided.** When a category is declared in a separate `.h` file referenced by a modulemap, Swift module synthesis may drop it entirely — no error, just "no member" at call sites. Workaround: declare methods in the main `@interface` block. Known to affect `(LightGun)` categories on PVStellaBridge and PVProSystemGameCore. Other categories (Cheats, Trackball) in the same files work fine — root cause unclear.
+
+### Subagent worktree rules
+
+- Subagents in `isolation: worktree` MUST stay on their own branch — never `git reset` / `rebase` / `push` / touch `develop`. Their commits get cherry-picked onto develop afterward.
+- Always include "DO NOT git reset / rebase / push / touch develop" in subagent prompts. Without it, parallel agents have historically collided (one agent ran `git reset HEAD~1` and dropped another agent's commit).
+- After an agent reports completion: cherry-pick from the agent's branch onto develop in the MAIN worktree's `Provenance/` directory. Shell can land in the agent's worktree if you're not careful — verify `pwd` and `git branch --show-current` before each cherry-pick.
+
+## Agent Development Guidelines
+
+### Quick Validation Commands
+
+Moved to the [`running-tests`](.claude/skills/running-tests/SKILL.md) skill — invoke it before running module tests; the exact recipes load on demand.
+
+### Module Dependency Tiers
+Modules are organized by dependency depth. Agents should scope changes to the lowest tier possible.
+
+| Tier | Modules | Can `swift build` standalone? |
+|------|---------|------------------------------|
+| 0 | PVObjCUtils, PVFeatureFlags, PVCheevos | Yes |
+| 1 | PVLogging, PVPlists, PVHashing | Yes |
+| 2 | PVSettings, PVPrimitives | Yes |
+| 3 | PVSupport, PVAudio, PVCoreAudio | Needs Xcode |
+| 4 | PVCoreBridge, PVEmulatorCore, PVShaders | Needs Xcode (PVShaders: `swift test` works) |
+| 5 | PVCoreBridgeRetro, PVCoreLoader, PVLibrary | Needs Xcode |
+| 6 | PVUI, App targets | Full workspace build |
+
+### Emulator Core Bridge Pattern
+Each core has a `PV<Core>CoreBridge+Controls.mm` file that maps controller input:
+```objc
+- (void)didMoveGamepad:(GCExtendedGamepad *)gamepad {
+    // Map GCController buttons to emulator-specific button constants
+    // Use PVCoreBridge protocol methods to forward input
+}
+```
+When modifying bridge files, ensure all controller types are handled (Extended, Micro, Keyboard).
+
+### What NOT to Modify
+- **GitHub workflow files** — `.github/workflows/*.yml` may be edited when fixing CI issues or optimizing builds. However, GitHub Actions bot PRs cannot push workflow changes (requires `workflows` permission) — if an agent PR needs to include workflow changes, note this in the PR description so a maintainer can push them manually.
+- **Submodule source** — `Cores/<name>/<upstream-dir>/` contents are third-party upstream code (do not casually fork in place)
+- **Generated files** — `Version.h`, `Version.swift`, files in `cmake/` build dirs
+- **CodeSigning.xcconfig** — contains developer-specific credentials
+- **project.pbxproj** — editing is permitted and sometimes required (e.g., adding new app targets). When you add a new target, use deterministic UUID prefixes (e.g. `C0C0CAFE...`) to make additions easy to identify. Use `PBXFileSystemSynchronizedRootGroup` for source directories (Xcode 16+). Prefer minimal diffs — only touch the sections that need changing.
+
+### Minimum Deployment Targets
+
+Provenance ships for **iOS 17+ and tvOS 17+**. The PV* packages also declare **macOS 14+ and visionOS 1+** so keep code compiling for them with platform guards, but no Catalyst/native-mac/visionOS app target ships today (native macOS is planned — see the 2026-08-07 macOS strategy spec). All new code MUST be written against these minimum versions — do **not** add availability guards or fallbacks for APIs available since iOS 17 or earlier.
+
+### Pre-PR Validation (MANDATORY)
+Agents MUST run these checks before creating a PR. Do NOT skip any step.
+
+1. **Compile check** — Every changed file must compile. For Tier 0-2 modules: `cd PV<Module> && swift build`. For higher tiers or ObjC files: verify syntax is correct (no undefined symbols, no mismatched types, no missing imports).
+
+2. **Lint** — Run `swiftlint lint --path <file>` on every changed Swift file.
+
+3. **Unit tests** — If the module has tests, run them: `cd PV<Module> && swift test`. If adding new logic, add test coverage.
+
+4. **No dead code** — Don't add unused properties, unused imports, or commented-out code blocks. If Copilot flags dead code, that means you should have caught it.
+
+5. **No magic numbers** — Extract constants. Don't hardcode values that are used in multiple places.
+
+6. **Use `SystemIdentifier` enum, not raw strings** — Never compare system identifiers using raw string literals like `"com.provenance.n64"`. Use the `SystemIdentifier` enum from `PVSystems`:
+
+   ```swift
+   // ❌ WRONG — fragile, typo-prone, no compile-time safety
+   if self.systemIdentifier == "com.provenance.n64" { ... }
+   if self.systemIdentifier?.contains("atarist") == true { ... }
+
+   // ✅ CORRECT — type-safe, refactor-safe
+   if SystemIdentifier(rawValue: self.systemIdentifier ?? "") == .N64 { ... }
+
+   // ✅ CORRECT — check multiple systems
+   let sysID = SystemIdentifier(rawValue: self.systemIdentifier ?? "")
+   if sysID == .SNES || sysID == .NES { ... }
+
+   // ✅ CORRECT — switch
+   switch SystemIdentifier(rawValue: self.systemIdentifier ?? "") {
+   case .AtariST: setupHatari()
+   case .DOS, .DOOM: setupDOSBox()
+   default: break
+   }
+   ```
+
+   In **Objective-C** there is no enum, so use the `SystemIdentifier` raw string constants directly via `PVSystem` or define a local `NSString * const` — do NOT embed the `com.provenance.*` string inline more than once:
+
+   ```objc
+   // ❌ WRONG
+   if ([self.systemIdentifier containsString:@"com.provenance.atarist"]) { ... }
+
+   // ✅ CORRECT — define a constant or use the existing PVSystem identifier
+   static NSString * const PVAtariSTSystemIdentifier = @"com.provenance.atarist";
+   if ([self.systemIdentifier isEqualToString:PVAtariSTSystemIdentifier]) { ... }
+   ```
+
+   The `SystemIdentifier` enum lives in the PVSystems package (github.com/Provenance-Emu/PVSystems, shared with iCube and iFly). `import PVSystems`, and give the target `.product(name: "PVSystems", package: "PVSystems")`. `systemIdentifier` on the core (`PVEmulatorCore`) is a `String?`.
+
+7. **Type safety** — Check that optional unwrapping is correct (no double-optionals from `?.` chains). Check that enum cases exist before referencing them. Check that function signatures match call sites.
+
+8. **Thread safety** — If reading a property from a background queue that's written from main, snapshot it into a local `let` first. Don't use `@Published` properties across threads without synchronization.
+
+9. **Multi-platform compilation** — Provenance ships for **iOS and tvOS**; the PV* packages additionally declare **macOS and visionOS**, so guarded code must keep compiling for them. All new code MUST compile on all declared platforms. Agents must mentally verify every changed file compiles for at least iOS AND tvOS before creating a PR.
+
+   **Platform guard patterns:**
+   - `#if os(iOS)` / `#if os(tvOS)` — OS-specific code
+   - `#if !os(tvOS)` — iOS/macOS features unavailable on tvOS (e.g., `DragGesture`, `UIImpactFeedbackGenerator`, `UIDevice.current.orientation`)
+   - `#if canImport(UIKit)` — UIKit vs AppKit
+   - `#if targetEnvironment(simulator)` — simulator-only code
+   - `#if targetEnvironment(macCatalyst)` — Mac Catalyst specifics
+
+   **Common tvOS pitfalls** (these WILL fail to compile on tvOS):
+   - `DragGesture` — unavailable on tvOS
+   - `UIImpactFeedbackGenerator` / haptics — iOS only
+   - `UIDevice.current.orientation` — no orientation on tvOS
+   - `.onHover` — not available on tvOS
+   - `NavigationSplitView` details differ on tvOS
+
+   **Linux support** — Non-UI SPM modules (Tier 0-2: PVHashing, PVPlists, etc.) should compile and test on Linux. Use `#if canImport(Foundation)` not `#if canImport(UIKit)` for cross-platform code. CI runs `swift test` on Debian runners for these modules.
+
+### PR Requirements
+
+Follow **Pull request CI and review ownership** in `AGENTS.md` for every app, fork, and release-tooling PR.
+- Target the `develop` branch
+- **Push first on an open PR.** When a branch already has a pull request, commit and push each fix as soon as it is written (review-bot fixes included), then run local builds and tests while CI runs. Never hold a push for a local build; if the local build fails, push a follow-up. Say in the PR what is still unverified.
+- **Include unit tests for new logic** — this is not optional. If you add a new class, manager, or utility, add tests. Use `swift test` for SPM modules.
+- Keep scope focused — one logical change per PR
+- Run `swiftlint` on changed files before submitting
+- Agent PRs should use the `[Agent]` prefix in title
+- **All Pre-PR Validation steps above must pass before creating the PR**
+
+### Branch Naming & Commit Messages
+- Branches: `agent/issue-<N>` for agent work, `feature/<description>` for features
+- Commits: Use conventional commits (`fix:`, `feat:`, `chore:`, `build:`, `refactor:`, `test:`, `docs:`)
+- Keep commit messages concise (< 72 chars for subject line)

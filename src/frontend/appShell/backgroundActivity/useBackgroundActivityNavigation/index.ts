@@ -1,1 +1,0 @@
-export { useBackgroundActivityNavigation } from './useBackgroundActivityNavigation';
