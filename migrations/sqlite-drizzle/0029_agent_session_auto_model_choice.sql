@@ -1,1 +1,0 @@
-ALTER TABLE `agent_session` ADD `auto_model_choice` text;

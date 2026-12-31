@@ -1,1 +1,0 @@
-ALTER TABLE `agent` ADD `default_ssh_profile_id` text;
