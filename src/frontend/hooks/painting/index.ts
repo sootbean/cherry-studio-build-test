@@ -1,1 +1,0 @@
-export { useSharePaintingBoards } from './useSharePaintingBoards';

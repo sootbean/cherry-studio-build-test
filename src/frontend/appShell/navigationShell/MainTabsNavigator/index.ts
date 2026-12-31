@@ -1,1 +1,0 @@
-export { MainTabsNavigator } from './MainTabsNavigator';
