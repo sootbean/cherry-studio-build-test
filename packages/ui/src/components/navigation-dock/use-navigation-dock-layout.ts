@@ -1,12 +1,13 @@
+import { dockMetrics, resolveFloatingDockClearance } from '@ui/layout/dock-metrics';
+import type { FoldRegion } from '@ui/layout/fold-region';
+import { resolveNavigationShellMode } from '@ui/layout/navigation-mode';
+import { useSystemBarSide } from '@ui/layout/system-bar';
+import type { WindowClass } from '@ui/layout/window-class';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { dockMetrics, resolveFloatingDockClearance } from '../../layout/dock-metrics';
-import type { FoldRegion } from '../../layout/fold-region';
-import { resolveNavigationShellMode } from '../../layout/navigation-mode';
-import type { WindowClass } from '../../layout/window-class';
 import type { DockRect, NavDragLayout } from './types';
 
 type NavigationDockLayoutOptions<Id extends string> = {
@@ -30,12 +31,14 @@ export function useNavigationDockLayout<Id extends string>({
 }: NavigationDockLayoutOptions<Id>) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const systemBarSide = useSystemBarSide();
   const shellMode = resolveNavigationShellMode({
     fold,
     height,
     insetLeft: insets.left,
     insetRight: insets.right,
     insetTop: insets.top,
+    systemBarSide,
     width,
     windowClass,
   });
@@ -60,7 +63,12 @@ export function useNavigationDockLayout<Id extends string>({
     [dragPositionX, dragPositionY],
   );
 
-  const dragOrientation = shellMode === 'vertical-rail' ? 'vertical' : 'horizontal';
+  const dragOrientation =
+    shellMode !== 'vertical-rail'
+      ? 'horizontal'
+      : systemBarSide === 'left'
+        ? 'vertical-left'
+        : 'vertical';
   const dragDockRect = useSharedValue<DockRect | null>(null);
   const dragLayout = useSharedValue<NavDragLayout<Id>>({
     pinnedCount: pinnedTabs.length,

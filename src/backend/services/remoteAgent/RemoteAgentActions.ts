@@ -12,6 +12,7 @@ import { randomUUID } from 'expo-crypto';
 import * as z from 'zod';
 
 import type { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
+import { sessionCreateEffortSchema } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
 import { JsonValueSchema } from '@/shared/contracts/agent';
 import type { InteractionResponse } from '@/shared/contracts/interaction';
 import type {
@@ -21,10 +22,13 @@ import type {
   RemoteStartInput,
   RemoteStartOperation,
 } from '@/shared/contracts/remoteAgent';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { RemoteAgentError } from './RemoteAgentError';
 import { uploadProgressSchema, type SavedUpload } from './remoteUploads';
+
+const logger = loggerService.withContext('RemoteAgent');
 
 const AttachmentSchema = z.object({
   fileEntryId: FileEntryIdSchema,
@@ -61,6 +65,7 @@ const StartSchema = z
     workspaceId: z.string().optional(),
     workspace: workspaceSelectionSchema.optional(),
     model: modelSelectionSchema.optional(),
+    effort: sessionCreateEffortSchema.optional(),
     title: z.string().max(4096).optional(),
     text: z.string(),
     attachments: z.array(AttachmentSchema).optional(),
@@ -445,6 +450,9 @@ export class RemoteAgentActions {
       (entry.agentId !== input.agentId ||
         entry.model?.providerId !== input.model?.providerId ||
         entry.model?.modelId !== input.model?.modelId ||
+        entry.effort?.controlId !== input.effort?.controlId ||
+        entry.effort?.value !== input.effort?.value ||
+        entry.effort?.modelId !== input.effort?.modelId ||
         entry.workspaceId !== input.workspaceId ||
         entry.workspace?.kind !== input.workspace?.kind ||
         (entry.workspace?.kind === 'registered' &&
@@ -569,6 +577,15 @@ export class RemoteAgentActions {
         const created = await this.startCommand(entry.createId, 'create', 'agent.sessions.create', {
           agentId: entry.agentId,
           ...(entry.model ? { model: entry.model } : {}),
+          ...(entry.effort
+            ? {
+                effort: {
+                  value: entry.effort.value,
+                  ...(entry.effort.controlId ? { controlId: entry.effort.controlId } : {}),
+                  ...(entry.effort.modelId ? { modelId: entry.effort.modelId } : {}),
+                },
+              }
+            : {}),
           ...(entry.title ? { title: entry.title } : {}),
           ...(entry.workspace?.kind === 'system'
             ? { workspace: entry.workspace }
@@ -612,6 +629,13 @@ export class RemoteAgentActions {
       }
       if (!this.stopped) return this.finishStart(entry, sent, true);
     } catch (error) {
+      if (!this.stopped) {
+        logger.warn('Remote agent command failed', error as Error, {
+          operation: 'remote_agent.command',
+          phase: 'start',
+          code: error instanceof RemoteAgentError ? error.code : undefined,
+        });
+      }
       const current = this.starts.find((value) => value.id === entry.id);
       if (!current || current.status !== 'pending') {
         const archived = entry.dispatch ? this.getDispatch(entry.draftId, entry.id) : undefined;
@@ -698,8 +722,12 @@ export class RemoteAgentActions {
           receipt = await this.request('agent.commands.get', { commandId: entry.action.id });
         } catch (error) {
           if (!(error instanceof RemoteAgentError) || error.code !== 'NOT_FOUND') {
-            // A failed receipt lookup cannot settle a previously sent model-bearing create.
-            if (entry.method === 'agent.sessions.create' && entry.params.model) return;
+            // A failed receipt lookup cannot settle a previously sent model/effort-bearing create.
+            if (
+              entry.method === 'agent.sessions.create' &&
+              (entry.params.model || entry.params.effort)
+            )
+              return;
             throw error;
           }
         }
@@ -745,6 +773,13 @@ export class RemoteAgentActions {
         ...(parsed.sessionId ? { sessionId: parsed.sessionId } : {}),
       };
     } catch (error) {
+      if (!this.stopped) {
+        logger.warn('Remote agent command failed', error as Error, {
+          operation: 'remote_agent.command',
+          phase: 'execute',
+          code: error instanceof RemoteAgentError ? error.code : undefined,
+        });
+      }
       if (
         error instanceof RemoteAgentError &&
         !error.retryable &&

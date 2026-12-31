@@ -1,16 +1,16 @@
 import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
+import { ContentState } from '@ui/components/content-state';
+import { Spinner } from '@ui/components/loading/spinner';
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { ScrollShadow } from '@ui/components/scroll-shadow';
+import { SelectionActions, type SelectionActionsProps } from '@ui/components/selection-actions';
+import { ContentStack } from '@ui/layout/content-stack';
+import { layoutWidths } from '@ui/layout/content-width';
+import { PageContainer } from '@ui/layout/page-container';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
 import { type ReactNode, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { layoutWidths } from '../../../layout/content-width';
-import { PageContainer } from '../../../layout/page-container';
-import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { ContentState } from '../../content-state';
-import { Spinner } from '../../loading/spinner';
-import { ScrollShadow } from '../../scroll-shadow';
-import { SelectionActions, type SelectionActionsProps } from '../../selection-actions';
 import { GalleryCard, type GalleryCardProps } from '../card';
 import { GalleryHeader } from '../header';
 
@@ -64,7 +64,6 @@ export function GalleryGrid<T>({
     width > galleryWidth ? Math.max(pageEdge, Math.floor((width - galleryWidth) / 2)) : pageEdge;
   const contentWidth = Math.max(0, galleryWidth - pageEdge * 2);
   const columnWidth = Math.max(1, (contentWidth - columnGap * (columns - 1)) / columns);
-  const backgroundColor = useThemeColor('background');
 
   const latest = items[0];
   const rest = useMemo(() => items.slice(1), [items]);
@@ -103,40 +102,41 @@ export function GalleryGrid<T>({
   );
   return (
     <>
-      {/* Keep gallery content beneath the floating composer. */}
-      <ScrollShadow
-        className="flex-1"
-        color={backgroundColor}
-        isEnabled={!selection}
-        size={bottomInset}
-        visibility={selection ? 'none' : 'bottom'}
-      >
-        <FlashList
-          key={columns}
-          alwaysBounceVertical={false}
-          contentContainerStyle={contentContainerStyle}
-          contentInsetAdjustmentBehavior="automatic"
-          data={rest}
-          extraData={extraData}
-          keyExtractor={keyExtractor}
-          ListFooterComponent={
-            loadingMoreLabel ? (
-              <View className="h-16 items-center justify-center">
-                <Spinner accessibilityLabel={loadingMoreLabel} accessibilityRole="progressbar" />
-              </View>
-            ) : null
-          }
-          ListHeaderComponent={listHeader}
-          ListHeaderComponentStyle={listHeaderStyle}
-          numColumns={columns}
-          onEndReached={onEndReached}
-          onEndReachedThreshold={0.7}
-          onLayout={onLayout}
-          renderItem={renderGalleryItem<T>}
-          showsVerticalScrollIndicator={false}
-          testID={testID}
-        />
-      </ScrollShadow>
+      <ProgressiveBlur.Target className="bg-background">
+        {/* Keep gallery content beneath the floating composer. */}
+        <ScrollShadow
+          className="flex-1"
+          isEnabled={!selection}
+          size={bottomInset}
+          visibility={selection ? 'none' : 'bottom'}
+        >
+          <FlashList
+            key={columns}
+            alwaysBounceVertical={false}
+            contentContainerStyle={contentContainerStyle}
+            contentInsetAdjustmentBehavior="automatic"
+            data={rest}
+            extraData={extraData}
+            keyExtractor={keyExtractor}
+            ListFooterComponent={
+              loadingMoreLabel ? (
+                <View className="h-16 items-center justify-center">
+                  <Spinner accessibilityLabel={loadingMoreLabel} accessibilityRole="progressbar" />
+                </View>
+              ) : null
+            }
+            ListHeaderComponent={listHeader}
+            ListHeaderComponentStyle={listHeaderStyle}
+            numColumns={columns}
+            onEndReached={onEndReached}
+            onEndReachedThreshold={0.7}
+            onLayout={onLayout}
+            renderItem={renderGalleryItem<T>}
+            showsVerticalScrollIndicator={false}
+            testID={testID}
+          />
+        </ScrollShadow>
+      </ProgressiveBlur.Target>
 
       {selection ? (
         <SelectionActions {...selection} onHeightChange={setSelectionFooterHeight} />

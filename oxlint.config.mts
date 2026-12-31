@@ -73,6 +73,11 @@ const tombstonePatterns = [
       '@shared/* is the package-internal alias inside packages/universal (it matches desktop verbatim); app code imports @cherrystudio/universal/*.',
   },
   {
+    group: ['@ui', '@ui/*', '@ui/*/**'],
+    message:
+      '@ui/* is the package-internal alias inside packages/ui/src; import from public @cherrystudio/ui/* entry points instead.',
+  },
+  {
     group: ['@/shared/domain', '@/shared/domain/*', '@/shared/domain/*/**'],
     message:
       'The generic shared domain root was retired. Use @cherrystudio/universal/ai for AI rules, @/shared/data for data vocabulary, or @cherrystudio/universal/utils and @/shared/utils for pure helpers.',
@@ -580,6 +585,11 @@ export function createOxlintConfig(options?: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       'react/display-name': 'error',
+      'react/jsx-no-constructed-context-values': 'error',
+      'react/no-unstable-nested-components': [
+        'error',
+        { propNamePattern: '{render*,fallback,children}' },
+      ],
       'react/no-unescaped-entities': 'error',
       'react/require-render-return': 'error',
       'react/jsx-no-comment-textnodes': 'error',
@@ -704,20 +714,6 @@ export function createOxlintConfig(options?: {
         rules: {
           'react/set-state-in-effect': 'off',
           'react/refs': 'off',
-        },
-      },
-      {
-        files: [
-          'src/frontend/appShell/conversation/__tests__/ConversationSourceBoundary.test.tsx',
-          'src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx',
-          'src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx',
-          'src/frontend/features/chat/remote/conversation/index.tsx',
-        ],
-        rules: {
-          'react/no-unstable-nested-components': [
-            'warn',
-            { propNamePattern: '{render*,fallback}' },
-          ],
         },
       },
       {
@@ -1063,12 +1059,22 @@ export function createOxlintConfig(options?: {
       },
       restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer, sharedPlatformIndependence]),
       restrictedImports(
+        ['packages/ui/stories/**/*.{ts,tsx}', '.rnstorybook/**/*.{ts,tsx}'],
+        [
+          {
+            group: ['@ui', '@ui/*', '@ui/*/**'],
+            message:
+              '@ui/* is private to packages/ui/src; stories must import public @cherrystudio/ui/* entry points.',
+          },
+        ],
+      ),
+      restrictedImports(
         ['packages/universal/src/**/*.{ts,tsx}'],
         [
           {
-            group: ['@/*', '@/*/**', '@logger'],
+            group: ['@/*', '@/*/**', '@ui', '@ui/*', '@ui/*/**', '@logger'],
             message:
-              '@cherrystudio/universal must not depend on app code; the dependency direction is app -> package.',
+              '@cherrystudio/universal must not depend on app code or packages/ui internals; the dependency direction is app -> package.',
           },
           {
             ...sharedPlatformIndependence,

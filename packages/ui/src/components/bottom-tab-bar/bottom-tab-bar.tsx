@@ -1,7 +1,7 @@
+import { haptics } from '@ui/haptics';
 import { useCallback } from 'react';
 import { Pressable, View, type ViewStyle } from 'react-native';
 
-import { haptics } from '../../haptics';
 import {
   BOTTOM_TAB_BAR_PILL_HEIGHT,
   BOTTOM_TAB_BAR_PILL_WIDTH,
@@ -28,7 +28,6 @@ export function BottomTabBar<TValue extends string>({
   onLayout,
   onValueChange,
   renderItemWrapper,
-  style,
   suppressIndicator = false,
   testID,
   value,
@@ -51,7 +50,6 @@ export function BottomTabBar<TValue extends string>({
       className="h-12 w-full flex-row items-center px-6"
       onLayout={onLayout}
       pointerEvents={interactive ? 'auto' : 'none'}
-      style={style}
       testID={testID ? `${testID}-row` : undefined}
     >
       {items.map((item) => {

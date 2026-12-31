@@ -9,6 +9,7 @@ import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { schema } from '@/backend/data/db/schemas';
+import { installLogWriter, type LogRecord } from '@/shared/core/logger/LoggerService';
 import {
   AiUsageRecordListQuerySchema,
   AiUsageRecordStatsQuerySchema,
@@ -153,6 +154,21 @@ describe('AI usage analytics', () => {
     });
     expect(result.granularity).toBe('month');
     expect(result.firstRecordAt).toBe(old);
+    const summary = await service.summary(
+      { from: 0, to: recent, groupBy: 'model', metric: 'requests' },
+      true,
+    );
+    expect(summary.report.stats.totals).toMatchObject({ requestCount: 3, unpricedRequestCount: 1 });
+    expect(
+      summary.costs.map(({ currency, stats }) => [
+        currency,
+        stats.totals.requestCount,
+        stats.buckets[0].totalCost,
+      ]),
+    ).toEqual([
+      ['CNY', 1, 8],
+      ['USD', 1, 1],
+    ]);
     expect(result.stats.totals).toMatchObject({
       requestCount: 3,
       unpricedRequestCount: 1,
@@ -754,7 +770,7 @@ describe('AI usage analytics', () => {
     }
   });
 
-  test('does not emit usage facts when the transaction rolls back', async () => {
+  test('signals a rollback to the durable writer and publishes once across retries', async () => {
     const dbService = application.get('DbService');
     const write = dbService.withWriteTx.bind(dbService);
     const failure = jest.spyOn(dbService, 'withWriteTx').mockImplementationOnce((callback) =>
@@ -764,12 +780,36 @@ describe('AI usage analytics', () => {
       }),
     );
     const committed = jest.fn();
+    const logged: LogRecord[] = [];
+    const disposeLog = installLogWriter((record) => {
+      logged.push(record);
+    });
     const subscription = service.onInvocationsCommitted(committed);
     try {
-      await service.recordInvocation(invocation('rolled-back', 1000, { inputTokens: 1 }));
+      const input = invocation('rolled-back', 1000, { inputTokens: 1 });
+      expect(await service.recordInvocations([input])).toBe(false);
       expect(committed).not.toHaveBeenCalled();
       expect(sqlite.prepare('SELECT COUNT(*) AS count FROM ai_usage_record').get()?.count).toBe(0);
+      expect(logged).toEqual([
+        expect.objectContaining({
+          level: 'error',
+          message: 'Failed to record AI usage',
+          data: [
+            expect.objectContaining({
+              operation: 'ai.usage.record',
+              requestId: 'rolled-back',
+              providerId: 'a',
+              modelId: 'model-1',
+            }),
+          ],
+        }),
+      ]);
+      expect(await service.recordInvocations([input])).toBe(true);
+      expect(await service.recordInvocations([input])).toBe(true);
+      expect(committed).toHaveBeenCalledTimes(1);
+      expect(sqlite.prepare('SELECT COUNT(*) AS count FROM ai_usage_record').get()?.count).toBe(1);
     } finally {
+      disposeLog();
       subscription.dispose();
       failure.mockRestore();
     }

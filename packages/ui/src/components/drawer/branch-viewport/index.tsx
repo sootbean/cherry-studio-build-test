@@ -1,4 +1,5 @@
 import { AnimatedLegendList, type AnimatedLegendListProps } from '@legendapp/list/reanimated';
+import { ScrollInteractionBoundary } from '@ui/components/scroll-interaction';
 import {
   createContext,
   type ReactNode,
@@ -59,13 +60,6 @@ export function DrawerBranchScrollView<T>({
   | 'contentContainerStyle'
   | 'contentInsetAdjustmentBehavior'
   | 'showsVerticalScrollIndicator'
-  | 'onScrollBeginDrag'
-  | 'onScrollEndDrag'
-  | 'onMomentumScrollBegin'
-  | 'onMomentumScrollEnd'
-  | 'onTouchStart'
-  | 'onTouchEnd'
-  | 'onTouchCancel'
 > & {
   topInset: number;
   children: ReactNode;
@@ -207,31 +201,39 @@ export function DrawerBranchScrollView<T>({
 
   return (
     <BranchViewportContext value={viewport}>
-      {list ? (
-        <AnimatedLegendList
-          {...props}
-          {...list}
-          refScrollView={scrollRef}
-          estimatedItemSize={44}
-          ListHeaderComponent={listHeaderComponent}
-          maintainVisibleContentPosition={false}
-          onContentSizeChange={refresh}
-          onScroll={handleListScroll}
-          sharedValues={listScrollValues}
-          recycleItems={false}
-          scrollEventThrottle={16}
-        />
-      ) : (
-        <Animated.ScrollView
-          {...props}
-          ref={scrollRef}
-          onContentSizeChange={refresh}
-          onScroll={handleScroll}
-          scrollEventThrottle={16}
-        >
-          {children}
-        </Animated.ScrollView>
-      )}
+      {/* Bind one interaction owner per concrete native scroll host so switching
+          between list/scroll modes or drawer sources never inherits stale scroll state. */}
+      <ScrollInteractionBoundary key={list ? 'list' : 'scroll'}>
+        {(scrollHandlers) =>
+          list ? (
+            <AnimatedLegendList
+              {...props}
+              {...scrollHandlers}
+              {...list}
+              refScrollView={scrollRef}
+              estimatedItemSize={44}
+              ListHeaderComponent={listHeaderComponent}
+              maintainVisibleContentPosition={false}
+              onContentSizeChange={refresh}
+              onScroll={handleListScroll}
+              sharedValues={listScrollValues}
+              recycleItems={false}
+              scrollEventThrottle={16}
+            />
+          ) : (
+            <Animated.ScrollView
+              {...props}
+              {...scrollHandlers}
+              ref={scrollRef}
+              onContentSizeChange={refresh}
+              onScroll={handleScroll}
+              scrollEventThrottle={16}
+            >
+              {children}
+            </Animated.ScrollView>
+          )
+        }
+      </ScrollInteractionBoundary>
     </BranchViewportContext>
   );
 }

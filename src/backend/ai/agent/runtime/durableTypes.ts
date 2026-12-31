@@ -236,6 +236,12 @@ export type RuntimeExecutionPorts = {
     ref: RuntimeToolRef,
     signal: AbortSignal,
   ): Promise<RuntimeTool>;
+  /** A verified local connection may refresh only its authorized tools between model calls. */
+  refreshConnectedTools?(
+    identity: RuntimeExecutionIdentity,
+    serverId: string,
+    signal: AbortSignal,
+  ): Promise<Pick<RuntimeConversationConfiguration, 'tools' | 'mcpNamespaces'> | undefined>;
   requestApproval(
     identity: RuntimeExecutionIdentity,
     approval: RuntimeApproval,
@@ -251,7 +257,8 @@ export type RuntimeExecutionPorts = {
     artifacts: readonly RuntimeArtifact[],
     signal: AbortSignal,
   ): Promise<void>;
-  recordUsage(owner: RuntimeUsageOwner, report: RuntimeUsageReport): Promise<void>;
+  /** Retire the receipt only after an explicit acknowledgement or confirmed owner deletion. */
+  recordUsage(owner: RuntimeUsageOwner, report: RuntimeUsageReport): Promise<boolean>;
 };
 
 export type RuntimeMcpNamespace = {
@@ -420,6 +427,7 @@ export type RuntimeInputParent = {
 export type RuntimeQueueSelection = { from: string; to: string };
 
 export type RuntimePendingApproval = {
+  canRemember?: boolean;
   id: string;
   turnId: string;
   requestId: string;
@@ -500,6 +508,13 @@ export interface DurableAgentRuntime {
     checkpoint: RuntimeContextCheckpoint,
     promptMode: 'managed' | 'raw',
   ): boolean;
+  /** A split summary also requires this turn to survive after its anchor. */
+  contextCheckpointResumeTurnId?(checkpoint: RuntimeContextCheckpoint): string | undefined;
+  /** Extract only a known compaction summary. The Host must verify its text-only source path. */
+  projectContextSummary?(
+    checkpoint: RuntimeContextCheckpoint,
+    promptMode: 'managed' | 'raw',
+  ): RuntimeContextCheckpoint | null;
   initialize(
     database: RuntimeSqlDatabase,
     ports: RuntimeExecutionPorts,
@@ -608,6 +623,7 @@ export interface DurableAgentRuntime {
     lane: RuntimeLane,
     approvalId: string,
     decision: 'approve' | 'deny',
+    rememberForSession?: boolean,
   ): Promise<boolean>;
   respondQuestion?(
     lane: RuntimeLane,

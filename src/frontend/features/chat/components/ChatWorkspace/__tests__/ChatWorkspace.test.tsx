@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useMemo } from 'react';
+import { type ComponentProps, createContext, type ReactNode, useMemo } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -34,7 +34,9 @@ jest.mock('../components/AssistantToolbarManageSheet', () => ({
   AssistantToolbarManageSheet: () => null,
 }));
 jest.mock('@cherrystudio/ui/materials', () => ({
+  ...jest.requireActual('@cherrystudio/ui/materials'),
   TranscriptEdges: () => null,
+  useProgressiveBlurRescan: () => jest.fn(),
 }));
 
 jest.mock('../../../hooks/useMessageCitationSources', () => ({
@@ -43,6 +45,10 @@ jest.mock('../../../hooks/useMessageCitationSources', () => ({
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('@cherrystudio/ui/motion', () => ({ duration: { base: 250, slow: 350 }, easing: {} }));
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
+  duration: { base: 250, slow: 350 },
+  easing: {},
+}));
 jest.mock('react-native-reanimated', () => {
   const { Text, View } = jest.requireActual<typeof import('react-native')>('react-native');
   const entrance = {
@@ -97,11 +103,23 @@ jest.mock('@cherrystudio/ui/shell', () => ({
   ContentState: { Error: () => null, Loading: () => null },
 }));
 
-jest.mock('@/frontend/appShell/feedback', () => ({
-  useConversationFeedbackHint: jest.fn(),
+const mockFocus = createContext(true);
+const mockUnregister = jest.fn();
+const mockFeedbackActions = {
+  openFeedback: jest.fn(),
+  registerSource: jest.fn(() => mockUnregister),
+};
+const mockHint = { show: jest.fn(), hide: jest.fn() };
+jest.mock('@/frontend/appShell/feedback/FeedbackCaptureProvider', () => ({
+  useFeedbackActions: () => mockFeedbackActions,
 }));
-jest.mock('../hooks/useConversationFeedback', () => ({
-  useConversationFeedback: () => undefined,
+jest.mock('@/frontend/appShell/feedback/FeedbackHintProvider', () => ({
+  useFeedbackHint: () => mockHint,
+}));
+jest.mock('@/frontend/appShell/feedback', () => ({
+  useFeedbackActions: () => mockFeedbackActions,
+  ...jest.requireActual('@/frontend/appShell/feedback/useFeedbackSource'),
+  ...jest.requireActual('@/frontend/appShell/feedback/useConversationFeedbackHint'),
 }));
 
 jest.mock('../../../voice/useMessageSpeech', () => ({
@@ -134,7 +152,8 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn() },
   useFocusEffect: (callback: () => (() => void) | void) =>
     jest.requireActual<typeof import('react')>('react').useEffect(callback, [callback]),
-  useIsFocused: () => true,
+  useIsFocused: () => jest.requireActual('react').use(mockFocus),
+  usePathname: () => '/',
   useLocalSearchParams: () => ({}),
 }));
 
@@ -207,8 +226,6 @@ jest.mock('@cherrystudio/ui/components', () => {
 
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
-    getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
-      .getComposerExtraBottomOffset,
     Composer: { Clearance: ({ children }: { children: ReactNode }) => children },
     FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
     AttachmentImage: () => null,
@@ -226,7 +243,6 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
     useComposerExpansion: () => null,
-    useProgressiveBlurRescan: () => jest.fn(),
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
     useToast: () => ({ toast: { show: mockToastShow } }),
   };
@@ -258,6 +274,7 @@ jest.mock('@/frontend/components/Message', () => ({
       ...props.messages.map((message) =>
         createElement(Fragment, { key: message.id }, props.renderMessage(message)),
       ),
+      props.assistantFooter,
     );
   },
   UserMessage: ({ message }: { message: MessageListItem }) => {
@@ -507,6 +524,25 @@ describe('ChatWorkspace message rendering integration', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     requestAnimationFrameSpy.mockRestore();
+  });
+
+  test('releases feedback on blur and restores it on focus without rendering the transcript', () => {
+    const chat = createWorkspaceElement(false, [createMessage('user-1', 'user')]);
+    const show = (focused: boolean) => (
+      <mockFocus.Provider value={focused}>{chat}</mockFocus.Provider>
+    );
+    act(() => {
+      renderer = create(show(true));
+    });
+    const original = mockMessageListProps;
+    expect(original).toBeDefined();
+    expect(mockFeedbackActions.registerSource).toHaveBeenCalledTimes(1);
+    act(() => renderer?.update(show(false)));
+    expect(mockUnregister).toHaveBeenCalledTimes(1);
+    expect(mockMessageListProps).toBe(original);
+    act(() => renderer?.update(show(true)));
+    expect(mockFeedbackActions.registerSource).toHaveBeenCalledTimes(2);
+    expect(mockMessageListProps).toBe(original);
   });
 
   test.each(['user', 'assistant'] as const)(
@@ -913,7 +949,23 @@ describe('ChatWorkspace message rendering integration', () => {
     expect(renderer.root.findAllByProps({ testID: 'user-message-toolbar' })).toHaveLength(0);
   });
 
-  test('renders disclaimer only under the latest completed assistant message in the live tail', () => {
+  test('keeps the disclaimer inside a copied answer when a fork divider follows it', () => {
+    const copied = createMessage('copied', 'assistant');
+    renderer = renderWorkspace(false, [copied], 'session-1', false, {
+      boundaryMessageId: 'copied',
+      sourceSessionId: 'source-session',
+    });
+    expect(mockMessageListProps?.assistantFooter).toBeUndefined();
+    expect(
+      renderer.root
+        .findByProps({ testID: 'chat-message-copied' })
+        .findAll(
+          (item) => item.type === 'Text' && item.props.testID === 'assistant-message-disclaimer',
+        ),
+    ).toHaveLength(1);
+  });
+
+  test('measures the live disclaimer separately so appending a turn leaves the previous row intact', () => {
     const findDisclaimers = (node: ReactTestRenderer['root']) =>
       node.findAll(
         (item) => item.type === 'Text' && item.props.testID === 'assistant-message-disclaimer',
@@ -926,16 +978,35 @@ describe('ChatWorkspace message rendering integration', () => {
     const a2Done = createMessage('assistant-2', 'assistant', 'success');
 
     renderer = renderWorkspace(false, [u1, a1]);
+    const previous = mockMessageListProps!.messages[1]!;
+    expect(mockMessageListProps?.assistantFooter?.props).toMatchObject({
+      id: a1.id,
+      phase: 'settled',
+    });
     expect(findDisclaimers(renderer.root)).toHaveLength(1);
     expect(
       findDisclaimers(renderer.root.findByProps({ testID: 'chat-message-assistant-1' })),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
 
     act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2])));
+    expect(mockMessageListProps!.messages[1]).toBe(previous);
+    // The user and assistant can arrive separately on a connected session.
+    expect(mockMessageListProps?.assistantFooter?.props).toMatchObject({
+      id: u2.id,
+      phase: 'hidden',
+    });
     expect(findDisclaimers(renderer.root)).toHaveLength(0);
 
     act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, a2Pending])));
+    expect(mockMessageListProps?.assistantFooter?.props).toMatchObject({
+      id: a2Pending.id,
+      phase: 'pending',
+    });
     expect(findDisclaimers(renderer.root)).toHaveLength(0);
+    const streamingFooter = mockMessageListProps!.assistantFooter;
+    const chunk = createMessage('assistant-2', 'assistant', 'streaming');
+    act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, chunk])));
+    expect(mockMessageListProps!.assistantFooter).toBe(streamingFooter);
 
     act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, a2Done])));
     expect(findDisclaimers(renderer.root)).toHaveLength(1);
@@ -944,7 +1015,16 @@ describe('ChatWorkspace message rendering integration', () => {
     ).toHaveLength(0);
     expect(
       findDisclaimers(renderer.root.findByProps({ testID: 'chat-message-assistant-2' })),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
+    expect(mockMessageListProps?.assistantFooter?.props).toMatchObject({
+      id: a2Done.id,
+      phase: 'settled',
+    });
+    for (const status of ['error', 'interrupted', 'cancelled'] as const) {
+      const a2 = createMessage('assistant-2', 'assistant', status);
+      act(() => renderer?.update(createWorkspaceElement(false, [u1, a1, u2, a2])));
+      expect(findDisclaimers(renderer.root)).toHaveLength(status === 'error' ? 0 : 1);
+    }
 
     act(() =>
       renderer?.update(

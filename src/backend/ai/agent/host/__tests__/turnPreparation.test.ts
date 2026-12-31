@@ -2,10 +2,11 @@ import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { parseAnydocDocument } from '@/backend/services/file/readers/document/anydocParser';
-import type {
-  AgentMessageView,
-  AgentSessionView,
-  AgentSubmitMessageInput,
+import {
+  AgentMessagePartSchema,
+  type AgentMessageView,
+  type AgentSessionView,
+  type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import {
   CLOUD_AUTO_MODEL_ID,
@@ -17,6 +18,7 @@ import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
 import { FileEntryIdSchema, FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
+import { MAX_DOCUMENT_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
 import {
@@ -41,6 +43,7 @@ import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import type { AgentInferenceModelSnapshot } from '../inferenceSnapshot';
 import type { SkillTurnEntry, SkillTurnScope } from '../skillScope';
 import {
+  loadTurnContext,
   prepareDurableTurn,
   prepareInitialTurn,
   prepareQueuedTurn,
@@ -392,12 +395,10 @@ describe('queued turn preparation', () => {
   test('prepares an image follow-up under the active model and rejects a switch back to chat', async () => {
     const harness = createHarness();
     const settings = { mode: 'generate' as const, paramValues: {} };
-    const prepare = jest.fn(
-      async (): Promise<AgentImageGenerationPlan | null> => ({
-        settings,
-        execute: async () => [],
-      }),
-    );
+    const prepare = jest.fn(async (): Promise<AgentImageGenerationPlan | null> => ({
+      settings,
+      execute: async () => [],
+    }));
     harness.dependencies.imageGeneration = { prepare };
     const active = { ...ACTIVE_CONFIGURATION, kind: 'image' as const };
     const signal = new AbortController().signal;
@@ -475,9 +476,11 @@ describe('turn preparation', () => {
         search: unavailable,
         searchSkillsSh: unavailable,
         getBuiltInOffer: unavailable,
-        listCherryin: unavailable,
+        readCachedCherryinCatalog: unavailable,
+        refreshCherryinCatalog: unavailable,
         getCherryin: unavailable,
-        popular: unavailable,
+        readCachedPopular: unavailable,
+        refreshPopular: unavailable,
         resolve: unavailable,
         inspect: unavailable,
         install: unavailable,
@@ -629,6 +632,185 @@ describe('turn preparation', () => {
         }),
       }),
     ]);
+  });
+
+  test('standard mode keeps a managed reference alongside readable files and replays it without reading the binary', async () => {
+    const harness = createHarness();
+    const archive = fact(FILE_ENTRY_ID, 'archive.zip', 'application/zip', 80 * 1024 * 1024);
+    const notes = fact('00000000-0000-7000-8000-000000000002', 'notes.txt', 'text/plain', 5);
+    const files = [archive, notes];
+    harness.files.resolveAvailable = async () =>
+      new Map(files.map((file) => [file.fileEntryId, file]));
+    const readBytes = jest.fn(async () => new TextEncoder().encode('hello'));
+    harness.files.readAsBytes = readBytes;
+    const signal = new AbortController().signal;
+    const plan = await prepareTurn(
+      harness.dependencies,
+      {
+        ...textInput(),
+        parts: files.map(({ fileEntryId, mediaType }) => ({
+          type: 'file',
+          fileEntryId,
+          mediaType,
+        })),
+      },
+      signal,
+    );
+
+    expect(plan.resources.fileEntryIds.has(archive.fileEntryId)).toBe(true);
+    const reference = plan.runtimeContentAttachments.get(archive.fileEntryId);
+    expect(reference).toMatchObject({
+      type: 'text-attachment',
+      fileEntryId: archive.fileEntryId,
+      name: archive.name,
+      mediaType: archive.mediaType,
+      trust: 'untrusted-user-content',
+      text: expect.stringContaining('File reference only'),
+    });
+    expect(reference).not.toHaveProperty('inlinePdf');
+    expect(plan.runtimeContentAttachments.get(notes.fileEntryId)).toMatchObject({ text: 'hello' });
+    expect(readBytes).toHaveBeenCalledTimes(1);
+    expect(readBytes).toHaveBeenCalledWith(notes, signal);
+    const stored = AgentMessagePartSchema.parse(plan.userParts[0]);
+    expect(stored).toMatchObject({
+      type: 'file',
+      fileEntryId: archive.fileEntryId,
+      purpose: 'input-attachment',
+      attachmentReport: { mode: 'reference' },
+    });
+
+    harness.loadRuntimeTurnContext.mockResolvedValue({
+      anchorFound: true,
+      hasMessages: true,
+      history: [{ ...textMessage('old-input', 'old-turn'), parts: [stored] }],
+      referencedFileEntryIds: [archive.fileEntryId],
+    });
+    const next = await prepareTurn(harness.dependencies, textInput(), signal);
+    expect(
+      toRuntimeHistory(next.history, next.runtimeContentAttachments)[0]?.messages[0]?.parts,
+    ).toEqual([reference]);
+    expect(readBytes).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['app.log', 'text/plain', 'scan_text'],
+    ['orders.csv', 'text/csv', 'query_data'],
+    ['orders.sqlite', 'application/octet-stream', 'query_data'],
+    ['orders.db', 'application/vnd.sqlite3', 'query_data'],
+    ['bundle.zip', 'application/zip', 'read_archive'],
+  ])('guides large %s references only to available tools', async (name, mediaType, expected) => {
+    const harness = createHarness();
+    const file = fact(FILE_ENTRY_ID, name, mediaType, 8 * 1024 * 1024);
+    harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, file]]);
+    harness.getSystemTools.mockResolvedValue([
+      tool('read_file', 'auto'),
+      { ...tool(expected, 'auto'), deferred: true },
+    ]);
+    const input = {
+      ...textInput(),
+      parts: [{ type: 'file' as const, fileEntryId: FILE_ENTRY_ID, mediaType }],
+    };
+    const signal = new AbortController().signal;
+    const plan = await prepareTurn(harness.dependencies, input, signal);
+    const attachment = plan.runtimeContentAttachments.get(FILE_ENTRY_ID);
+    expect(attachment).toMatchObject({ text: expect.stringContaining(expected) });
+    expect(attachment).toMatchObject({ text: expect.not.stringContaining('read_file') });
+    harness.getSystemTools.mockResolvedValue([tool(expected, 'deny')]);
+    const denied = await prepareTurn(harness.dependencies, input, signal);
+    expect(denied.runtimeContentAttachments.get(FILE_ENTRY_ID)).toMatchObject({
+      text: expect.not.stringContaining(expected),
+    });
+    expect(harness.files.readAsBytes).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [MAX_DOCUMENT_ATTACHMENT_BYTES, 'auto', expect.stringMatching(/query_data.*"sqlite"/)],
+    [MAX_DOCUMENT_ATTACHMENT_BYTES + 1, 'auto', expect.stringContaining('MiB SQLite limit')],
+    [1024, 'deny', expect.not.stringContaining('query_data')],
+  ] as const)(
+    'SQLite guidance respects size %i and query permission %s',
+    async (size, approval, expectedText) => {
+      const harness = createHarness();
+      const file = fact(FILE_ENTRY_ID, 'orders.sqlite3', 'application/octet-stream', size);
+      harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, file]]);
+      harness.getSystemTools.mockResolvedValue([
+        tool('query_data', approval),
+        tool('read_file', 'auto'),
+        tool('scan_text', 'auto'),
+      ]);
+      const plan = await prepareTurn(
+        harness.dependencies,
+        {
+          ...textInput(),
+          parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: file.mediaType }],
+        },
+        new AbortController().signal,
+      );
+      const part = plan.runtimeContentAttachments.get(FILE_ENTRY_ID);
+      expect(part).toMatchObject({ text: expectedText });
+      expect(part).toMatchObject({ text: expect.not.stringMatching(/read_file|scan_text/) });
+      expect(harness.files.readAsBytes).not.toHaveBeenCalled();
+    },
+  );
+
+  test('the tool can continue beyond the sent excerpt without another read until the revision changes', async () => {
+    const harness = createHarness();
+    const body = new TextEncoder().encode('x'.repeat(200_000) + '\ntail');
+    const source = { ...fact(FILE_ENTRY_ID, 'large.txt', 'text/plain', body.length), revision: 1 };
+    harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, source]]);
+    const read = jest.fn(async () => body);
+    harness.files.readAsBytes = read;
+    harness.getSystemTools.mockImplementation(async ({ resources, readContent }) => [
+      createReadFileTool(harness.files, resources, 'anydoc', undefined, true, readContent),
+    ]);
+    const signal = new AbortController().signal;
+    const plan = await prepareTurn(
+      harness.dependencies,
+      {
+        ...textInput(),
+        parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: source.mediaType }],
+      },
+      signal,
+    );
+    expect(plan.runtimeContentAttachments.get(FILE_ENTRY_ID)).toMatchObject({ truncated: true });
+    const secondLine = () =>
+      plan.tools[0]!.execute({
+        input: { file_entry_id: FILE_ENTRY_ID, start_line: 2 },
+        signal,
+        toolCallId: 'read-' + source.revision,
+        turnId: 'turn-1',
+      });
+    expect((await secondLine()).value).toMatchObject({ text: 'tail', revision: 1 });
+    expect(read).toHaveBeenCalledTimes(1);
+    source.revision++;
+    read.mockResolvedValueOnce(new TextEncoder().encode('first\nupdated'));
+    expect((await secondLine()).value).toMatchObject({ text: 'updated', revision: 2 });
+  });
+
+  test('a standard-mode tool can read an unclassified text file on demand', async () => {
+    const harness = createHarness();
+    const file = fact(FILE_ENTRY_ID, 'settings.custom', 'application/octet-stream', 26);
+    harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, file]]);
+    harness.getSystemTools.mockImplementation(async ({ resources }) => [
+      createReadFileTool(harness.files, resources),
+    ]);
+    const signal = new AbortController().signal;
+    const plan = await prepareTurn(
+      harness.dependencies,
+      {
+        ...textInput(),
+        parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: file.mediaType }],
+      },
+      signal,
+    );
+    expect(harness.files.readAsBytes).not.toHaveBeenCalled();
+    const result = await plan.tools[0]!.execute({
+      input: { file_entry_id: FILE_ENTRY_ID },
+      signal,
+      toolCallId: 'read-1',
+      turnId: 'turn-1',
+    });
+    expect(result.value).toMatchObject({ status: 'ok', text: 'trusted only as user input' });
   });
 
   test('minimal mode sends text files without discovering tools', async () => {
@@ -821,13 +1003,21 @@ describe('turn preparation', () => {
       const ir = { unknownFutureField: { text: '原始结果🍒' } };
       jest
         .mocked(parseAnydocDocument)
+        .mockClear()
         .mockResolvedValue({ status: 'ok', ir, assets: [], warnings: ['unchanged'] });
       harness.getAgent.mockImplementationOnce(async () => {
         mode = 'builtin';
         return AGENT;
       });
       harness.getSystemTools.mockImplementation(async (input) => [
-        createReadFileTool(harness.files, input.resources, input.documentParserMode),
+        createReadFileTool(
+          harness.files,
+          input.resources,
+          input.documentParserMode,
+          undefined,
+          true,
+          input.readContent,
+        ),
       ]);
       const parts = [{ type: 'file' as const, fileEntryId: FILE_ENTRY_ID, mediaType }];
       const plan =
@@ -874,6 +1064,7 @@ describe('turn preparation', () => {
         format: 'json-fragment',
         text: JSON.stringify(ir),
       });
+      expect(parseAnydocDocument).toHaveBeenCalledTimes(1);
 
       const history = [{ ...textMessage('old-input', 'old-turn'), parts: plan.userParts }];
       const originalHistory = JSON.parse(JSON.stringify(history));
@@ -955,6 +1146,37 @@ describe('turn preparation', () => {
     },
   );
 
+  test.each(['turn', 'session', 'agent'] as const)(
+    'tracks %s model provenance even when every level selects the same model',
+    async (modelSource) => {
+      const modelId = createUniqueModelId(BASE_MODEL.providerId, BASE_MODEL.modelId);
+      const harness = createHarness();
+      if (modelSource !== 'agent')
+        harness.getSession.mockResolvedValue({ ...SESSION, model: modelId });
+      const plan = await prepareTurn(
+        harness.dependencies,
+        { ...textInput(), ...(modelSource === 'turn' ? { modelId } : {}) },
+        new AbortController().signal,
+      );
+      expect(harness.getSystemTools).toHaveBeenCalledWith(
+        expect.objectContaining({ model: BASE_MODEL, modelSource }),
+      );
+      expect(plan.modelSource).toBe(modelSource);
+      await prepareDurableTurn(
+        harness.dependencies,
+        { ...textInput(), modelId },
+        [],
+        new AbortController().signal,
+        { modelSource: plan.modelSource },
+        null,
+        { recovering: true },
+      );
+      expect(harness.getSystemTools).toHaveBeenLastCalledWith(
+        expect.objectContaining({ modelSource }),
+      );
+    },
+  );
+
   test('builds a canonical turn plan from frozen model, tool, and attachment facts', async () => {
     const harness = createHarness();
     const input: AgentSubmitMessageInput = {
@@ -976,17 +1198,24 @@ describe('turn preparation', () => {
     const plan = await prepareTurn(harness.dependencies, input, new AbortController().signal);
 
     expect(harness.getSystemTools).toHaveBeenCalledWith({
+      workspaceTargets: new Map(),
       workspaceFolderId: null,
       sessionId: SESSION_ID,
       agentId: AGENT.id,
+      approvedOperationReads: plan.approvedOperationReads,
+      approvedLibraryReads: plan.approvedLibraryReads,
       askUser: harness.askUser,
       model: OVERRIDE_MODEL,
+      modelSource: 'turn',
       acceptsImages: true,
       resources: plan.resources,
       dispatchedDesktopSessions: [],
       documentParserMode: 'anydoc',
+      readContent: expect.objectContaining({ documentParserMode: 'anydoc' }),
       resolveUsageAttribution: plan.usageAttribution.resolve,
     });
+    expect(plan.approvedOperationReads).toBeInstanceOf(Map);
+    expect(plan.approvedLibraryReads).toBeInstanceOf(Set);
     // Tools read the attribution when they run; the Host binds the message after reservation.
     expect(plan.usageAttribution.resolve()).toEqual({
       source: { type: 'agent', id: AGENT_ID, name: AGENT.name, icon: null },
@@ -1092,10 +1321,24 @@ describe('turn preparation', () => {
     expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny', 'auto']);
   });
 
+  test('only hints at selecting a local project on supported, interactive turns without a folder', async () => {
+    const h = createHarness();
+    const supported = jest.fn(() => true);
+    h.dependencies.systemCapabilities.supportsWorkspace = supported;
+    const prepare = (scope = {}) =>
+      prepareTurn(h.dependencies, textInput(), new AbortController().signal, undefined, scope);
+    expect((await prepare()).canSelectWorkspace).toBe(true);
+    expect((await prepare({ workspaceFolderId: 'folder' })).canSelectWorkspace).toBeUndefined();
+    expect((await prepare({ readOnlyTools: true })).canSelectWorkspace).toBeUndefined();
+    expect(supported).toHaveBeenCalledTimes(1);
+    supported.mockReturnValue(false);
+    expect((await prepare()).canSelectWorkspace).toBeUndefined();
+  });
+
   test('tool availability is independent of the spelling or language of a request', async () => {
     const harness = createHarness();
     const catalog = [
-      { ...tool('browser_open', 'ask'), deferred: false, autoApprovalEligible: false },
+      { ...tool('browser_open', 'ask'), deferred: false, autoApprovalEligible: true },
       { ...tool('browser_use', 'auto'), deferred: true },
       { ...tool('browser_capture', 'deny'), deferred: true },
       tool('read_file', 'auto'),
@@ -1108,7 +1351,11 @@ describe('turn preparation', () => {
         new AbortController().signal,
       );
       expect(plan.tools).toEqual(
-        expect.arrayContaining([...catalog.slice(0, 3), { ...catalog[3], deferred: true }]),
+        expect.arrayContaining([
+          { ...catalog[0], approval: 'auto' },
+          ...catalog.slice(1, 3),
+          { ...catalog[3], deferred: true },
+        ]),
       );
     }
   });
@@ -1472,6 +1719,84 @@ describe('turn preparation', () => {
     ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
   });
 
+  test('returning to a mode reuses its previous checkpoint and ignores usage measured in the other mode', async () => {
+    const harness = createHarness();
+    const checkpoint = { version: 1 as const, anchorTurnId: 'previous', payload: 'managed' };
+    harness.getLatestContextCheckpoint
+      .mockResolvedValueOnce({
+        assistantMessageId: 'new',
+        checkpoint: { ...checkpoint, anchorTurnId: 'other', payload: 'raw' },
+      })
+      .mockResolvedValueOnce({ assistantMessageId: 'old', checkpoint });
+    harness.dependencies.runtime.isContextCheckpointCompatible = (saved, mode) =>
+      saved.payload === mode;
+    harness.dependencies.runtime.projectContextSummary = (saved) => ({
+      ...saved,
+      replayFromUserMessageId: 'question',
+      payload: 'summary',
+    });
+    harness.dependencies.store.hasTextOnlyPrefix = async () => true;
+    const { signal } = new AbortController();
+    const result = await loadTurnContext(
+      harness.dependencies,
+      SESSION_ID,
+      signal,
+      'retry',
+      'branch',
+    );
+    expect(result.runtimeContextCheckpoint).toEqual(checkpoint);
+    expect(result.contextTokensStale).toBe(true);
+    expect(harness.getLatestContextCheckpoint).toHaveBeenCalledWith(
+      SESSION_ID,
+      'retry',
+      'branch',
+      signal,
+      {
+        beforeAssistantMessageId: 'new',
+        promptMode: 'managed',
+        nativeSinceUserMessageId: 'question',
+      },
+    );
+    expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, 'previous', 'branch');
+  });
+
+  test.each([true, false])(
+    'cross-mode recovery requires a verified text prefix (%s)',
+    async (textOnly) => {
+      const harness = createHarness();
+      const saved = { version: 1 as const, anchorTurnId: 'last', payload: 'managed history' };
+      const summary = { ...saved, payload: 'summary', replayFromUserMessageId: 'keep' };
+      harness.getLatestContextCheckpoint.mockResolvedValueOnce({
+        assistantMessageId: 'answer',
+        checkpoint: saved,
+      });
+      harness.dependencies.runtime.isContextCheckpointCompatible = () => false;
+      harness.dependencies.runtime.projectContextSummary = (_checkpoint, mode) =>
+        mode === 'raw' ? summary : null;
+      harness.dependencies.store.hasTextOnlyPrefix = async (session, from) =>
+        textOnly && session === SESSION_ID && from === 'keep';
+      const { signal } = new AbortController();
+      const result = await loadTurnContext(
+        harness.dependencies,
+        SESSION_ID,
+        signal,
+        undefined,
+        'branch',
+        { promptMode: 'raw' },
+      );
+      expect(result.runtimeContextCheckpoint).toEqual(textOnly ? summary : null);
+      expect(result.contextTokensStale).toBe(true);
+      if (textOnly) {
+        expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, 'last', 'branch', {
+          signal,
+          replayFromUserMessageId: 'keep',
+        });
+      } else {
+        expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, null, 'branch');
+      }
+    },
+  );
+
   test('pure mode ignores an incompatible managed checkpoint and replays full history cleanly', async () => {
     const harness = createHarness();
     const signal = new AbortController().signal;
@@ -1717,6 +2042,19 @@ describe('Skill turn preparation', () => {
 
   test.each([
     '帮我用交互卡片比较东站和西站',
+    '帮我总结这个网页的内容',
+    '打开这个网页看看',
+    '这个网页文件里写了什么',
+    '读取这个离线网页并提取重点',
+    '把这份独立网页转成 PDF',
+    '请生成这个离线网页的摘要',
+    '帮我导出这个网页文件里的表格为 CSV',
+    '写一份关于独立网页的使用说明',
+    '帮我生成一个离线网页摘要',
+    '请生成一份离线网页使用说明',
+    '请生成一份离线网页使用教程',
+    '请导出网页文件为 PDF',
+    '请生成当前离线网页的摘要',
     'Save the trip planner as notes.md',
     'Summarize https://example.org/report.html',
     'Explain this snippet:\n```html\n<h1>Title</h1>\n```',
@@ -1900,7 +2238,20 @@ describe('Skill turn preparation', () => {
     expect(plan.tools.some((tool) => tool.description.includes(h.id))).toBe(false);
   });
 
-  test.each(['帮我保存为单文件HTML网页', 'Create report.HTML', 'Save a web deck as slides.htm'])(
+  test.each([
+    '帮我保存为单文件HTML网页',
+    '帮我生成一个独立网页，展示季度销售数据',
+    '请把这份报告保存成网页文件',
+    '帮我做个可分享的离线网页',
+    '写一份带筛选器的单页网页',
+    '帮我做一个关于旅行的独立网页',
+    '请生成一个显示当前时间的独立网页',
+    '帮我做一个独立网页为用户展示产品',
+    '帮我做一个独立网页为 VIP 用户展示产品',
+    '请生成一个介绍这款产品的独立网页',
+    'Create report.HTML',
+    'Save a web deck as slides.htm',
+  ])(
     'advertises one HTML option on the writer, then loads only after confirmation: %s',
     async (message) => {
       const h = suggestionHarness('cherry-html');
@@ -2659,6 +3010,17 @@ describe('Skill turn preparation', () => {
       { key: 'workflow:plugin:feishu-1', text: expect.stringContaining('Feishu workflow body') },
     ]);
 
+    // A fork must also evaluate the parent's checkpoint in the receiving agent's mode.
+    harness.getAgent.mockResolvedValueOnce({ ...AGENT, mode: 'pure' });
+    const pure = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(pure.runtimeContextCheckpoint).toBeNull();
+
     // Follow-up turns on the native lane also restore parent workflow & skill instructions.
     const followUp = await prepareDurableTurn(
       harness.dependencies,
@@ -2708,19 +3070,26 @@ describe('Skill turn preparation', () => {
     expect(rebuiltAfterCompaction.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
   });
 
-  test('exposes progressive OpenUI workflow loading on standard non-delegated turns and restores prior loads', async () => {
+  test('exposes progressive built-in workflow loading on standard non-delegated turns and restores prior loads', async () => {
     const harness = createHarness();
-    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui', 'builtin:files']);
     const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
-    expect(plan.tools.some((item) => item.providerName === 'load_workflow')).toBe(true);
+    expect(plan.tools.find((item) => item.providerName === 'load_workflow')?.description).toContain(
+      'builtin:files',
+    );
     expect(plan.workflowInstructions).toEqual([
       {
         key: 'workflow:builtin:openui',
         text: expect.stringContaining('### Components'),
       },
+      {
+        key: 'workflow:builtin:files',
+        text: expect.stringContaining('query_data'),
+        whenOffered: expect.arrayContaining(['read_file', 'query_data', 'process_pdf']),
+      },
     ]);
 
-    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui', 'builtin:files']);
     const delegated = await prepareTurn(
       harness.dependencies,
       textInput(),
@@ -2730,6 +3099,16 @@ describe('Skill turn preparation', () => {
     );
     expect(delegated.tools.some((item) => item.providerName === 'load_workflow')).toBe(false);
     expect(delegated.workflowInstructions).toEqual([]);
+  });
+
+  test('a restored file guide alone keeps plain chat resource tools deferred', async () => {
+    const harness = createHarness();
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:files', 'builtin:files']);
+    harness.getSystemTools.mockResolvedValueOnce([tool('read_file', 'auto')]);
+    const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
+    expect(plan.tools.find((item) => item.providerName === 'read_file')?.deferred).toBe(true);
+    expect(plan.workflowInstructions).toHaveLength(1);
+    expect(plan.workflowInstructions[0]!.text).not.toContain('```js');
   });
 
   test('applies progressive Skill tool exposure tiers and detects existing subagent history', async () => {

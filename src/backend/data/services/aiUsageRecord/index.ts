@@ -721,8 +721,14 @@ function aggregateOrder(metric: AiUsageRecordMetric, currency: Currency | undefi
 async function getAiUsageRecordStats(
   sqlite: Sqlite,
   query: AiUsageRecordStatsQuery,
+  pricedCurrency?: Currency,
 ): Promise<AiUsageRecordStatsResponse> {
-  const where = and(...rangeConditions(query));
+  const where = and(
+    ...rangeConditions(query),
+    pricedCurrency
+      ? and(eq(aiUsageRecordTable.costCurrency, pricedCurrency), isNotNull(aiUsageRecordTable.cost))
+      : undefined,
+  );
   const groups = groupIdentityColumns(query.groupBy);
   const metrics = metricsSelect(query.currency);
   const [rows, [totalRow]] = await Promise.all([
@@ -877,12 +883,10 @@ async function getAiUsageRecordTimeline(
     }, new Map<Currency, number>()),
     ([currency, total]) => ({ currency, total }),
   ).sort((left, right) => left.currency.localeCompare(right.currency));
-  const ungrouped = dailyTotals.map(
-    (row): AiUsageRecordTimelineBucket => ({
-      date: row.date,
-      ...toTimelineMetrics(row, query.currency),
-    }),
-  );
+  const ungrouped = dailyTotals.map((row): AiUsageRecordTimelineBucket => ({
+    date: row.date,
+    ...toTimelineMetrics(row, query.currency),
+  }));
   if (!query.groupBy || dailyTotals.length === 0) {
     return { buckets: ungrouped, costTotals, dailyCosts };
   }
@@ -899,13 +903,11 @@ async function getAiUsageRecordTimeline(
       GROUP BY ${sql.join([dayBucket, ...groupIdentityColumns(query.groupBy)], sql`, `)}
       ORDER BY ${asc(dayBucket)}`,
   );
-  const selected = selectedRows.map(
-    (row): AiUsageRecordTimelineBucket => ({
-      ...toGroupIdentity(row, query.groupBy),
-      date: row.date,
-      ...toTimelineMetrics(row, query.currency),
-    }),
-  );
+  const selected = selectedRows.map((row): AiUsageRecordTimelineBucket => ({
+    ...toGroupIdentity(row, query.groupBy),
+    date: row.date,
+    ...toTimelineMetrics(row, query.currency),
+  }));
   const selectedByDate = new Map<string, AiUsageRecordTimelineBucket[]>();
   for (const bucket of selected) {
     const dateBuckets = selectedByDate.get(bucket.date) ?? [];
@@ -1022,6 +1024,7 @@ async function getModelPerformance(
 async function getAiUsageRecordAnalytics(
   sqlite: Sqlite,
   query: AiUsageRecordAnalyticsQuery,
+  totalsTimeline = false,
 ): Promise<AiUsageRecordAnalyticsResponse> {
   const where = and(...rangeConditions(query));
   const sum = (column: AnySQLiteColumn) => sql<number | null>`sum(${column})`;
@@ -1080,7 +1083,12 @@ async function getAiUsageRecordAnalytics(
     performance = { timeFirstTokenMs, timeCompletionMs, timeThinkingMs, tokensPerSecond };
     performanceByModel = modelPerformance;
   } else {
-    timeline = await getAiUsageRecordTimeline(sqlite, query, granularity, stats);
+    timeline = await getAiUsageRecordTimeline(
+      sqlite,
+      totalsTimeline ? { ...query, groupBy: undefined } : query,
+      granularity,
+      stats,
+    );
   }
   return {
     stats,
@@ -1313,8 +1321,9 @@ export class AiUsageRecordService {
     await this.recordInvocations([input]);
   }
 
-  async recordInvocations(inputs: readonly RecordAiInvocationInput[]): Promise<void> {
-    if (inputs.length === 0) return;
+  /** A durable producer may retire its receipt only after commit, including a duplicate replay. */
+  async recordInvocations(inputs: readonly RecordAiInvocationInput[]): Promise<boolean> {
+    if (inputs.length === 0) return true;
     try {
       const rows = inputs.map(invocationToRow);
       const { insertedRows, messagePaths } = await this.dbService.withWriteTx(async (tx) => {
@@ -1342,7 +1351,8 @@ export class AiUsageRecordService {
             .from(aiUsageRecordTable)
             .where(eq(aiUsageRecordTable.requestId, row.requestId))
             .limit(1);
-          if (existing && !sameImmutablePayload(existing, row)) {
+          if (!existing) throw new Error('Usage insert was skipped without a matching request');
+          if (!sameImmutablePayload(existing, row)) {
             logger.warn('Duplicate requestId has a different immutable payload', {
               requestId: row.requestId,
             });
@@ -1372,11 +1382,44 @@ export class AiUsageRecordService {
           ),
         );
       }
+      return true;
     } catch (error) {
+      const first = inputs[0];
       logger.error('Failed to record AI usage', error as Error, {
+        operation: 'ai.usage.record',
+        requestId: first?.requestId,
+        providerId: first?.context.providerId,
+        modelId: first?.context.modelId,
         requestIds: inputs.map(({ requestId }) => requestId),
       });
+      return false;
     }
+  }
+
+  /** A single read scope for coverage, all-currency totals and optional per-currency rankings. */
+  async summary(
+    query: AiUsageRecordAnalyticsQueryParams,
+    rankCosts: boolean,
+    signal?: AbortSignal,
+  ) {
+    const parsed = AiUsageRecordAnalyticsQuerySchema.parse(query);
+    return this.dbService.withRead(async (sqlite) => {
+      const report = await getAiUsageRecordAnalytics(sqlite, parsed, true);
+      signal?.throwIfAborted();
+      const costs = rankCosts
+        ? await Promise.all(
+            report.timeline.costTotals.map(async ({ currency }) => ({
+              currency,
+              stats: await getAiUsageRecordStats(
+                sqlite,
+                { ...parsed, metric: 'cost', currency },
+                currency,
+              ),
+            })),
+          )
+        : [];
+      return { report, costs };
+    }, signal);
   }
 
   async analytics(

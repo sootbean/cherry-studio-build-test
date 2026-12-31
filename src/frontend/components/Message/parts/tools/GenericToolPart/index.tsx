@@ -1,16 +1,30 @@
-import { hasMessagePartValue, MessagePart, Typography } from '@cherrystudio/ui/components';
+import {
+  hasMessagePartValue,
+  InteractionCard,
+  MessagePart,
+  Typography,
+} from '@cherrystudio/ui/components';
 
+import { ApplicationToolDetails } from '@/frontend/components/ApplicationToolDetails';
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
 import { useI18n, type Translate, type TextKey } from '@/frontend/i18n';
+import { isApplicationTool } from '@/frontend/utils/applicationToolPresentation';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
+import {
+  applicationError,
+  applicationResultRows,
+  applicationToolSummary,
+} from '../applicationToolSummary';
 import { getBuiltInToolDisplay } from '../builtInTool/builtInToolDisplay';
 import { DeferredToolOutputBoundary } from '../DeferredToolOutputBoundary';
+import { isFileOperationRejected } from '../fileToolContentPresentation';
 import {
   getBuiltInToolLookupName,
   getToolDisplayState,
   getToolName,
   getToolStatusTone,
+  isRecord,
   type ToolMessagePart,
   type ToolPartDetailProps,
 } from '../toolPartState';
@@ -31,19 +45,22 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
   const title = getToolLabel(part, toolDisplay?.titleKey, t);
   // The app closed this call out when the turn ended; that is not a tool failure.
   const isSettledByApp = readCherryMeta(part)?.settledByApp === true;
+  const application =
+    part.toolRef?.source === 'builtin' && isApplicationTool(part.toolRef.capabilityId);
+  const isError = part.state === 'output-error' || isFileOperationRejected(part);
   const statusText = isSettledByApp
     ? t('chat.tool.unfinished')
-    : (runningStatusText ??
-      // Live calls mean the tool is executing, not waiting on its input.
-      (part.state === 'input-available' && part.progress
-        ? t('chat.tool.running')
-        : getToolStatusText(part, t)));
+    : isError
+      ? t('chat.tool.callError')
+      : application && part.state === 'output-denied'
+        ? t('chat.application.notRun')
+        : (runningStatusText ?? getToolStatusText(part, t));
 
   return (
     <MessagePart.Tool
       state={getToolDisplayState(part)}
       statusText={statusText}
-      statusTone={isSettledByApp ? 'warning' : getToolStatusTone(part)}
+      statusTone={isSettledByApp ? 'warning' : getToolStatusTone(part, isError)}
       testID="tool-part"
       title={title}
       titleAnimation={
@@ -54,7 +71,11 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
       <DeferredToolOutputBoundary {...detailProps}>
         {(resolvedPart) =>
           resolvedPart.state === 'output-available' ? (
-            <GenericToolContent output={resolvedPart.output} />
+            application ? (
+              <ApplicationResult part={resolvedPart} />
+            ) : (
+              <GenericToolContent output={resolvedPart.output} />
+            )
           ) : null
         }
       </DeferredToolOutputBoundary>
@@ -67,14 +88,57 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
         <MessageDetailText
           tone="danger"
           title={t('chat.tool.error')}
-          value={part.errorText || t('chat.tool.callError')}
+          value={applicationError(part, t) ?? (part.errorText || t('chat.tool.callError'))}
         />
       ) : null}
-      {shouldShowNoDetails(part) ? (
+      {!application && shouldShowNoDetails(part) ? (
         <Typography.Description selectable>{t('chat.tool.noOutput')}</Typography.Description>
       ) : null}
-      <MessageDetailValue title={t('chat.tool.arguments')} value={part.input} />
+      {!application ? (
+        <MessageDetailValue title={t('chat.tool.arguments')} value={part.input} />
+      ) : null}
     </MessagePart.Tool>
+  );
+}
+
+function ApplicationResult({ part }: { part: ToolMessagePart }) {
+  const { t, format } = useI18n();
+  if (part.state !== 'output-available' || part.toolRef?.source !== 'builtin') return null;
+  const name = part.toolRef.capabilityId;
+  const result = isRecord(part.output) ? part.output : undefined;
+  const rows = result ? applicationResultRows(name, result, t, format) : [];
+  const summary = applicationToolSummary(part, t, format);
+  const hasBreakdown =
+    name === 'usage_summary' && (result?.ranking || result?.rankings_by_currency || result?.trend);
+  const details =
+    !!hasBreakdown || name === 'session_list' || name === 'session_rename' || name === 'agent_get';
+  const note =
+    name === 'service_connect' && result?.status === 'not_connected'
+      ? t('chat.connection.failed')
+      : name === 'service_connect' && result?.credential_verified === false
+        ? t('chat.connection.localCatalog')
+        : undefined;
+  return (
+    <>
+      {rows.length ? (
+        <ApplicationToolDetails rows={rows} />
+      ) : summary ? (
+        <Typography.Body selectable>{summary}</Typography.Body>
+      ) : null}
+      {note ? <Typography.Description>{note}</Typography.Description> : null}
+      {!rows.length && !summary && !note ? (
+        <Typography.Description>{t('chat.tool.noOutput')}</Typography.Description>
+      ) : null}
+      {details ? (
+        <InteractionCard.Details
+          showLabel={t('chat.interaction.viewDetails')}
+          hideLabel={t('chat.interaction.collapse')}
+        >
+          <GenericToolContent output={part.output} />
+          <MessageDetailValue title={t('chat.tool.arguments')} value={part.input} />
+        </InteractionCard.Details>
+      ) : null}
+    </>
   );
 }
 
@@ -128,7 +192,7 @@ function getToolStatusText(part: ToolMessagePart, t: Translate) {
   }
 
   if (part.state === 'input-available') {
-    return t('chat.tool.inputReady');
+    return part.progress ? t('chat.tool.running') : t('chat.tool.inputReady');
   }
 
   if (part.state === 'approval-requested') {
@@ -141,10 +205,6 @@ function getToolStatusText(part: ToolMessagePart, t: Translate) {
 
   if (part.state === 'output-available') {
     return undefined;
-  }
-
-  if (part.state === 'output-error') {
-    return t('chat.tool.callError');
   }
 
   return t('chat.tool.runDenied');

@@ -4,10 +4,10 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { DrawerBody, DrawerFooter, DrawerHeader } from '../frame';
 
-jest.mock('../../../materials/conversation-photo', () => ({
+jest.mock('@ui/materials/conversation-photo', () => ({
   ConversationPhoto: 'ConversationPhoto',
 }));
-jest.mock('../../../materials/edge-guard', () => {
+jest.mock('@ui/materials/edge-guard', () => {
   const React = jest.requireActual('react');
   return {
     EdgeGuard: {
@@ -39,7 +39,7 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 44 }),
 }));
-jest.mock('../../progressive-blur', () => {
+jest.mock('@ui/components/progressive-blur', () => {
   const React = jest.requireActual('react');
   const ProgressiveBlur = Object.assign(
     (props: Record<string, unknown>) => React.createElement('ProgressiveBlur', props),
@@ -52,10 +52,6 @@ jest.mock('../../progressive-blur', () => {
   );
   return { ProgressiveBlur };
 });
-jest.mock('../../scroll-interaction', () => ({
-  ScrollInteractionBoundary: ({ children }: { children: (handlers: object) => ReactNode }) =>
-    children({}),
-}));
 jest.mock('../branch-viewport', () => ({
   DrawerBranchScrollView: 'DrawerBranchScrollView',
 }));
@@ -132,6 +128,29 @@ describe('Drawer frame optical scroll edge', () => {
     const target = renderer!.root.findByType('ProgressiveBlurTarget' as never);
     expect(target.props.className).toBe('bg-background dark:bg-sidebar');
     expect(target.findAllByType('ConversationPhoto' as never)).toHaveLength(0);
+    expect(target.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
+    const list = target.findByType('DrawerBranchScrollView' as never);
+    expect(list.props.style).toBeUndefined();
+    expect(list.props.contentContainerStyle.paddingBottom).toBe(12);
+  });
+
+  test('the plain list scrolls beneath the transparent dock and pads its final row clear of the controls', () => {
+    const body = (dockHeight: number) => (
+      <DrawerBody headerHeight={100} dockHeight={dockHeight} onEndReached={jest.fn()}>
+        {(renderViewport) => <>{renderViewport(<Text>Header</Text>, undefined)}</>}
+      </DrawerBody>
+    );
+    act(() => {
+      renderer = create(body(44));
+    });
+    const list = renderer!.root.findByType('DrawerBranchScrollView' as never);
+    expect(renderer!.root.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
+    expect(list.props.style).toBeUndefined();
+    expect(list.props.contentContainerStyle).toMatchObject({ paddingBottom: 64, paddingTop: 100 });
+
+    act(() => renderer!.update(body(48)));
+    expect(list.props.style).toBeUndefined();
+    expect(list.props.contentContainerStyle.paddingBottom).toBe(68);
   });
 
   test('the sidebar photo stays inside the native backdrop and outside the scrolling list', () => {
@@ -152,9 +171,11 @@ describe('Drawer frame optical scroll edge', () => {
     expect(list.props.style.marginBottom).toBe(56);
     expect(list.props.style.marginTop).toBeGreaterThan(44);
     expect(list.props.contentContainerStyle.paddingTop).toBe(list.props.topInset);
+    expect(list.props.contentContainerStyle.paddingBottom).toBe(8);
+    expect(target.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
   });
 
-  test('DrawerFooter isolates dock touches behind an Android gesture barrier while preserving dock height measurement', () => {
+  test('DrawerFooter mounts a subtle bottom progressive blur and isolates dock touches on Android', () => {
     jest.replaceProperty(Platform, 'OS', 'android');
     const onDockHeightChange = jest.fn();
 
@@ -176,11 +197,22 @@ describe('Drawer frame optical scroll edge', () => {
 
     const outer = renderer!.root.findAll((node) => node.type === View)[0]!;
     expect(outer.props.pointerEvents).toBe('box-none');
-    expect(renderer!.root.findByType('EdgeGuardSidebar' as never)).toBeTruthy();
+    expect(renderer!.root.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
+    const blur = renderer!.root.findByType('ProgressiveBlur' as never);
+    expect(blur.props).toMatchObject({
+      edge: 'bottom',
+      surface: 'sidebar',
+      tintStrength: 'subtle',
+    });
+    expect(
+      renderer!.root.findByProps({ testID: 'sidebar-footer-edge-container' }).props,
+    ).toMatchObject({
+      edge: 'bottom',
+      effectStyle: 'soft',
+    });
 
     const detector = renderer!.root.findByType('GestureDetectorMock' as never);
     expect(detector.props.gesture).toEqual({ disableReanimated: true, enabled: false });
-    expect(detector.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
 
     const dockContainer = detector.children[0] as ReactTestInstance;
     expect(dockContainer.props.style).toEqual({

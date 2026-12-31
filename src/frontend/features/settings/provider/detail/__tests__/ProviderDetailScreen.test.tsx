@@ -94,6 +94,11 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { success: () => mockSuccessHaptic() } }));
 jest.mock('@cherrystudio/ui/motion', () => ({ fadeFastEnter: {} }));
+jest.mock('@test/cherry-ui/motion-presets', () => ({ fadeFastEnter: {} }));
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
+  duration: { fast: 150, base: 200 },
+  easing: { settle: 'settle' },
+}));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
@@ -259,7 +264,6 @@ describe('ProviderDetailScreen inline model synchronization', () => {
     mockReturnTo = undefined;
     queryClient = new QueryClient();
     queryClient.setQueryData(['provider-detail-auto-sync', 'openai', ''], {
-      authError: false,
       staleModels: [],
       status: 'synced',
     });
@@ -347,18 +351,21 @@ describe('ProviderDetailScreen inline model synchronization', () => {
     expect(header().props.rightActions).toEqual([]);
   });
 
-  test('opens the dropdown on the same screen from an authentication failure', async () => {
-    mockPull.mockRejectedValue(new ModelPullError('authentication'));
+  test.each([
+    ['auth', 'settings.provider.models.syncRecovery.authentication'],
+    ['permission', 'onboarding.model.error.permission'],
+  ] as const)('keeps the %s reason when returning to configuration', async (reasonCode, title) => {
+    mockPull.mockRejectedValue(new ModelPullError({ reasonCode }));
     mount();
 
     await act(async () => syncButton());
     const error = renderer.root.findByType('ContentStateError' as never);
-    expect(error.props.title).toBe('settings.provider.models.syncRecovery.authentication');
+    expect(error.props.title).toBe(title);
 
     act(() => error.props.primaryAction.onPress());
 
     expect(renderer.root.findByType('ConfigPanel' as never).props).toMatchObject({
-      inlineError: 'settings.provider.models.syncRecovery.authentication',
+      inlineError: title,
       isOpen: true,
     });
     expect(models().props.models).toEqual([missingModel]);

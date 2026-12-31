@@ -1,8 +1,8 @@
+import { haptics } from '@ui/haptics';
+import { useCommittedCallback } from '@ui/utils';
 import { useLayoutEffect, useRef } from 'react';
 import { Text, View } from 'react-native';
 
-import { haptics } from '../../haptics';
-import { useCommittedCallback } from '../../utils';
 import { SliderControl } from './slider-control';
 import type { SliderProps } from './slider.types';
 
@@ -17,7 +17,6 @@ export function Slider({
   minimumValueLabel,
   onValueChange,
   step = 1,
-  style,
   testID,
   value,
 }: SliderProps) {
@@ -44,7 +43,7 @@ export function Slider({
       min={min}
       onValueChange={handleValueChange}
       step={step}
-      style={hasValueLabels ? flexibleControlStyle : style}
+      style={hasValueLabels ? flexibleControlStyle : undefined}
       testID={testID}
       value={value}
     />
@@ -55,7 +54,7 @@ export function Slider({
   }
 
   return (
-    <View className="flex-row items-center gap-3" style={style}>
+    <View className="flex-row items-center gap-3">
       {minimumValueLabel ? (
         <Text className="text-foreground text-sm">{minimumValueLabel}</Text>
       ) : null}

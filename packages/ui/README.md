@@ -15,32 +15,37 @@ the exported controls and layouts. See [UI Development](../../docs/guides/ui-dev
 | --- | --- | --- |
 | `components/` | `@cherrystudio/ui/components` | Controls, product primitives, and media including `Image`, `ImageProps`, and `ImageSource` |
 | `materials/` | `@cherrystudio/ui/materials` | Glass capability, surfaces, blur, and edge fades |
-| `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, numeric spacing, and keyboard clearance |
-| `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, presets, hooks, and transitions |
+| `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, layout containers, and shell metrics |
+| `motion/` | `@cherrystudio/ui/motion` | Public motion components and hooks (`MorphSlot`, `useSelectionProgress`, `useThemeTransition`); raw tokens/presets are package-internal |
 | `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
-| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups, `useCommittedCallback` for stable handlers, `useNextFrame` and `useAfterNextFrame`, `useTransientValue`, `feedbackDuration`, `useLoadingFeedback`, text and scale helpers |
+| `utils/` | `@cherrystudio/ui/utils` | `useCommittedCallback` for stable handlers, `useNextFrame` and `useAfterNextFrame`, `useTransientValue`, `feedbackDuration`, `useLoadingFeedback`, and text/theme helpers (`useThemeColor` and `cn` stay package-internal) |
 | `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
 
-Existing material and motion components remain available through `@cherrystudio/ui/components`.
-The app shell retains its dedicated `@cherrystudio/ui/shell` entry point.
+Import materials (`Surface`, `ProgressiveBlur`, `EdgeGuard`, `TranscriptEdges`) from
+`@cherrystudio/ui/materials`, charts from `@cherrystudio/ui/charts`, and app-shell chrome from
+`@cherrystudio/ui/shell`.
 
 ## Materials
 
 Use `Surface` for shaped chrome, `ScrollShadow` for scroll indicators, and `ProgressiveBlur` for
-edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned across `rounded`
-(`rounded-2xl`), `card` (`rounded-3xl`), and `pill` or `circle` (`rounded-full`).
-`supportsLiquidGlass()` checks both system and effect API availability.
-`isLiquidGlassAvailable()` exposes the system check alone. `useGlassCapabilities()` combines those
-hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce Transparency preference;
-`false` on platforms without that OS API) and exposes `canUseGlassMaterial`. Android GPU
-support also qualifies for that flag. Only native iOS glass needs an opaque ancestor on mount.
+edge-anchored blur from `@cherrystudio/ui/materials`. Lower-level `BlurBackdrop`, `BlurTargetView`,
+and `EdgeScrim` remain package-internal primitives inside `packages/ui/src/materials/`. `Surface` keeps
+native clipping and fallback radii aligned across `rounded` (`rounded-2xl`), `card` (`rounded-3xl`),
+and `pill` or `circle` (`rounded-full`). `supportsLiquidGlass()` checks both system and effect API
+availability. Package-internal `useGlassCapabilities()` combines those hardware/OS checks with
+`useLiveReducedTransparency()` (the live iOS Reduce Transparency preference; `false` on platforms
+without that OS API) and exposes `canUseGlassMaterial`. Android GPU support also qualifies for that
+flag. Only native iOS glass needs an opaque ancestor on mount.
 
-`EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
-a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.
-Explicit `start` and `end` coordinates override the corresponding direction endpoints.
+Package-internal `EdgeScrim` fades from `color` toward `transparentColor` in the specified
+direction. It defaults to a top-to-bottom background fade. Pass `colors` for explicit stops, with
+optional `locations`. Explicit `start` and `end` coordinates override the corresponding direction
+endpoints.
 
 ```tsx
-import { BlurBackdrop, BlurTargetView, EdgeScrim } from '@cherrystudio/ui/materials';
+// Package-internal material composition inside packages/ui/src/
+import { BlurBackdrop, BlurTargetView } from '@ui/materials/blur-backdrop';
+import { EdgeScrim } from '@ui/materials/edge-scrim';
 
 <View>
   <BlurTargetView ref={target}>{content}</BlurTargetView>
@@ -93,6 +98,14 @@ by default. Use `align="stretch"` for equal-height columns or `wrap` for a row o
 Use `size="remaining"` for a shrinking text column beside fixed actions, `size="viewport"` for
 a vertically constrained scrolling region and `size="fill"` for unconstrained flex space.
 Leave gutters and card insets on the outer container.
+
+Use `ContentList` for short lists inside the current scroll view. Each child becomes one row.
+Choose `marker="number"`, `"bullet"` or the default `"none"`. Pass
+`preview={{ count, expandLabel, collapseLabel }}` for local expansion. Collapsing unmounts the
+extra rows. Keep any edits that should survive in their owner outside those rows.
+`ContentList.Item` takes a title, optional description, leading visual and formatted value.
+Bullets and numbers replace decorative leading visuals. Both align with the first line of the title.
+Place a badge or action in its children. Trailing content wraps below the title on narrow screens.
 
 | `gap` | `detail` | `tight` | `snug` | `compact` | `control` | `item` | `group` | `panel` | `section` | `page` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -155,8 +168,8 @@ The caller uses the measured height to reserve space in the underlying list.
 
 Use `drawerMetrics` for a drawer’s initial dock height, aligned leading icon size and swipe threshold. The app owns the number of recent items.
 
-Use `toolbarMetrics` for native rows and spacers. `useToolbarIdentityWidth` budgets for adjacent
-actions. Keep list padding stable during selection with `getSelectionListInset` and the host dock clearance.
+Use `toolbarMetrics` for native rows and spacers, and `useHeaderInset` / `useSelectionListInset`
+with the host dock clearance to keep list padding stable during selection.
 
 `dockMetrics` shares initial bar heights and rail widths. Use `resolveFloatingDockBottomPadding`
 when placing the bar. `resolveFloatingDockClearance` returns additional space above the existing
@@ -205,7 +218,7 @@ The caller decides whether a workspace retains editing and owns its draft.
 
 Use `FoldRegionProvider` with `FoldRegionReporter` for a pane and `WindowFoldRegion` for the entire window. Discard stale snapshots when the current dimensions change. `useWindowClass` accounts for safe areas and text scaling. `resolveNavigationShellMode` selects dock or rail. `MasterDetail` consumes the top inset at both pane boundaries. Route ownership and the selected item stay in the app.
 
-`IosTabDeck` presents already-visited iOS tabs in host-supplied static paint order. Each mounted screen keeps a single permanent `useAnimatedStyle` over its own UI-thread shared values (`opacity`, `translateX`, `scrimOpacity`), initialized cleanly to avoid first-frame flashes and stale transforms. Programmatic `transitionMode` supports peer cross-fade (`140ms` DOM-ordered dissolve, instant under Reduce Motion) and `push`/`pop` horizontal slides (`250ms` `easing.sheet` with underlay parallax/scrim, degrading to `200ms` fade under Reduce Motion), with token-guarded interruption and zero replay after interactive edge-back commits. It tracks the foreground, the revealed layer and their gesture, including right-to-left and live Reduce Motion paths (`pendingValue: 'native'`), while matching route fields (`key`, `state`, `params`, `path`) so recreated Expo Router wrappers still skip inactive renders. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
+`IosTabDeck` presents already-visited iOS tabs in host-supplied static paint order. Each mounted screen keeps a single permanent `useAnimatedStyle` over its own UI-thread shared values (`opacity`, `translateX`, `scrimOpacity`), initialized cleanly to avoid first-frame flashes and stale transforms. Programmatic `transitionMode` supports peer cross-fade (`140ms` DOM-ordered dissolve, instant under Reduce Motion) and `push`/`pop` horizontal slides (`250ms` `easing.sheet` with underlay parallax/scrim, degrading to `200ms` fade under Reduce Motion), with token-guarded interruption and zero replay after interactive edge-back commits. When native Liquid Glass is active, the deck skips both fades and keeps cached screens opaque so glass renders on reattachment. It tracks the foreground, the revealed layer and their gesture, including right-to-left and live Reduce Motion paths (`pendingValue: 'native'`), while matching route fields (`key`, `state`, `params`, `path`) so recreated Expo Router wrappers still skip inactive renders. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
 
 Use `useStackAppearance` for native header, scene surfaces, and unified route transitions (with automatic live Reduce Motion degradation). `routeOptions` holds static header/chrome constants, semantic frozen helpers (`authLock`, `mediaViewerMode`, `headerVisibility`), and search transition/exit-fallback timings. `useNavigationTheme` applies the semantic palette to a native theme. Keep route declarations, history and destinations with the host.
 
@@ -262,16 +275,14 @@ Screen readers activate the button directly and Reduce Motion users can tap it.
 strings keep their supplied formatting and update immediately.
 
 ```tsx
-import { AnchoredDrawer, RollingNumber, SlideToConfirm } from '@cherrystudio/ui/components';
+import { RollingNumber, SlideToConfirm } from '@cherrystudio/ui/components';
 
-<AnchoredDrawer bounceKey={attempt} open={showSummary}>
-  <RollingNumber value={itemCount} />
-  <SlideToConfirm
-    confirmAccessibilityLabel={confirmLabel}
-    label={slideLabel}
-    onConfirm={confirm}
-  />
-</AnchoredDrawer>;
+<RollingNumber value={itemCount} />;
+<SlideToConfirm
+  confirmAccessibilityLabel={confirmLabel}
+  label={slideLabel}
+  onConfirm={confirm}
+/>;
 ```
 
 `FileBrowserRow` shares the library's file/folder presentation: a 40-point preview, single-line
@@ -344,11 +355,6 @@ import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. Oxlint guards direct display
 imports from React Native and Expo. The preview decoder and canvas loaders have
 [narrow exceptions](../../docs/references/ui-capabilities.md#enforcement).
-
-`ImagePreviewToolbar` lays out optional `.Action` children on a continuous footer surface. Actions
-take caller-owned labels, icons and callbacks, with optional primary emphasis; icons and wrapping
-labels sit side by side in accessible press targets. The screen owns placement, safe-area insets and
-which actions are available.
 
 `ImageEditor` keeps crop, aspect presets, straightening, horizontal/vertical perspective,
 mirroring, quarter turns and bounded undo/redo history local until Done; passing `mode="crop"` shows
@@ -804,6 +810,13 @@ enabled.
 </TactilePressable>
 ```
 
+`EmojiGrid` renders localized emoji sections in a bounded container. Its host controls the
+query, matching sections and selected value. The category bar follows the first visible section.
+Search flattens the supplied matches into a single grid. The optional `emojiPicker` slot on
+`AvatarPresetPickerSheet` adds a secondary action below the character controls. It opens the
+grid inside the same sheet, with a back action to return to presets. Closing the sheet resets
+the view without changing the caller's selection.
+
 `Picker.Search` places a controlled `SearchField` in the page, a sheet, an embedded slot or a
 toolbar (with an optional trailing action). `SearchField` also supports `variant="glass"` for
 floating optical capsules over scrolling surfaces alongside its default `surface` and `subtle`
@@ -825,7 +838,8 @@ drag only previews, and scrolling cancels the pending action. Live reduced motio
 preview fade. Map the returned index to the corresponding list item in the data owner.
 
 `ActionList.Tiles` groups large `ActionList.Tile` actions above `ActionList.Row` items inside
-`ActionList`. A row without an action exposes its value as static text. Route focus, uploads,
+`ActionList`. Only an actionable row with a value shows a chevron. A row without an action
+exposes its value as static text. Route focus, uploads,
 permissions, attachment selection and cancellation stay in the host.
 
 Use `Section.IdentityItem` for a single-line title with an optional mark, one-line detail,
@@ -850,6 +864,9 @@ intent to the supplied range and emits selection feedback only for a changed val
 `Section` receives the grouped title inset from the root; a standalone header receives placement
 from its immediate parent. `Section.Item` and its semantic row variants use `density="compact"`,
 `"default"`, or `"comfortable"` for intrinsic vertical spacing.
+Pressable rows omit the right chevron by default. Pass `showChevron` when an editable value
+sits beside read-only data or the row leads deeper into a folder. Selectors and disclosure
+controls own their directional indicators.
 `Section` styles only its own row kinds. A component that always renders exactly one of them, such
 as a wrapper choosing between a selectable and a read-only row, sets the static `sectionItem = true`
 (typed by `SectionItemComponent`) and passes `onPressedChange` through, so its separators follow
@@ -997,7 +1014,7 @@ borderless resting capsule (`bg-secondary border-transparent`), selected border 
 (`border-border-selected bg-secondary-active`), tactile press scaling, and `opacity-40` disabled
 parity. Static metadata annotations belong to `Badge` (`Badge`, `Badge.Icon`, `Badge.Status`,
 `Badge.Action`, `Badge.Slot`), which pairs inline `rounded-md` continuous geometry with `rounded-full`
-status and action pills.
+status and action pills. Use `Badge.Inline` for plain status text beside values or in a dense table.
 
 ```tsx
 import { Badge, Chip } from '@cherrystudio/ui/components';
@@ -1010,8 +1027,9 @@ import { Badge, Chip } from '@cherrystudio/ui/components';
 ```
 
 `Chip.Selectable` toggles when the whole chip is pressed and remains controlled by the caller.
-Read-only status tags use `<Badge label="..." />` (with optional `tone="positive"` / `"warning"`,
-`accessible`, or `truncate`) or `<Badge.Status label="..." />`.
+Read-only status tags use `<Badge label="..." />` with a `neutral`, `info`, `success`, `warning`
+or `error` tone. Existing `positive` badges share the success treatment. Set `accessible` for a
+standalone label and `truncate` for tight spaces. Use `Badge.Status` for a positive status with a dot.
 
 `ContentState` is the platform-neutral Loading, Empty, and Error family for content surfaces. Its
 explicit variants avoid boolean state combinations while sharing the content hierarchy, optional
@@ -1111,8 +1129,8 @@ continues to target the native field.
 Use `variant="bare"` when the caller owns the field’s border, spacing, and typography.
 Multiline fields default to a fixed four-line viewport. Use `multilineMode="autoGrow"` for content height or `multilineMode="fill"` with a caller-sized layout for a scrolling editor.
 
-`useFieldText(value, onChangeText)` is exported from `@cherrystudio/ui/components` for
-feature-specific native text editors that need their own presentation. Pass its returned
+Package-internal `useFieldText(value, onChangeText)` (`packages/ui/src/components/input/use-field-text.ts`)
+supports CherryUI native text editors that need local edit buffering. Pass its returned
 `[text, changeText]` to the native input's `value` and `onChangeText`. Call the hook inside the
 component rendered within a sheet's portal, rather than in the component supplying the sheet's
 children. It keeps native edits local while the caller's value echoes through the portal, avoiding
@@ -1450,7 +1468,7 @@ bounded scrolling, panel material, motion lifecycle, dismissal, and action dispa
 Android action/context menus. Labels wrap and grow with text size. Toggle rows own one accessible
 switch action and render a private decorative indicator. `width` is a floor bounded by the viewport.
 Panel radius comes from `rounded-4xl`; padding and row gaps belong to the panel, including when its
-content scrolls. `useComposerMenu().close(afterClose)` can defer a composed action until dismissal.
+content scrolls.
 
 Use `ProgressBar` with a percent or `null` while the total is unknown. A panel has room for a
 moving pill and a preparation label. Inline progress preserves the action row below it.
@@ -1464,8 +1482,9 @@ Animations stop offscreen when unmounted, in the background, and when Reduce Mot
 Use `Spinner color="foreground" size="sm"` in place of a toolbar icon.
 
 `EmptyIllustration` selects a decorative scene sized for a page, section or panel. The feature owns
-the translated explanation and actions. Use `NoticeLine` for a selectable advisory, `RecoveryNotice`
-for a retry within a row or banner and its `error` variant for a failed field group. Supply a
+the translated explanation and actions. Use `NoticeLine` for a selectable advisory with an optional
+`title` and an `info`, `success`, `warning` or `danger` tone. Use `RecoveryNotice` for a retry
+within a row or banner and its `error` variant for a failed field group. Supply a
 controlled retry state and keep the command, failure interpretation and navigation in product code.
 
 `ZoomableImage` preserves the whole hit area while subtracting a host-supplied bottom balance
@@ -1511,11 +1530,15 @@ including its selected background.
 
 Use `Drawer.Body` with a header and optional virtual list. It provides one scroll owner and measures
 visible branches in content coordinates. Pass the host header height to `Drawer.Header` and
-`Drawer.Body`. Omit body dock height only when the dock is absent. `Drawer.Footer` aligns its
-controls to the composer. Use `Drawer.Button` for taps in the pan gesture arena.
-Group the dock avatar and its adjacent actions in one `AvatarTrigger.Capsule`. Use
-`AvatarTrigger variant="dock"` for the menu anchor and `AvatarTrigger.CapsuleButton` for
-each direct action so they keep separate touch targets and accessibility states.
+`Drawer.Body`. Pass the height reported by `Drawer.Footer` to both `Drawer.Body` and `Drawer.Footer`
+so plain lists scroll beneath the transparent floating dock with enough bottom padding for the final
+row to clear it, while custom photos keep the artwork visible behind the controls. Omit the height
+when the dock is absent. The footer aligns its controls to the composer. Use `Drawer.Button` for
+taps in the pan gesture arena. Group the dock avatar and its adjacent actions in one
+`AvatarTrigger.Capsule` so they share one interactive `chrome` pill surface beside the standalone
+new-chat pill. Use `AvatarTrigger variant="dock"` for the menu anchor and
+`AvatarTrigger.CapsuleButton` for each direct action so they keep separate touch targets and
+accessibility states.
 Pair `Drawer.Button variant="dockAction"` with `Drawer.Glyph` and `Drawer.Caption role="dock"`
 for the standalone labeled action.
 
@@ -1542,6 +1565,14 @@ For connection errors with several valid remedies, pass them as `RecoveryNotice`
 page or drawer placement; which remedies are available belongs to the caller.
 
 ### NavigationDock
+
+Wrap the compact navigation and its screens in `NavigationDock.ReadingProvider`. Enable it for
+the visible chat root and supply a localized `expandLabel`. The provider owns scroll intent,
+animation timing and reset. Only the focused `ConversationFrame` with `navigationFocused` can
+request collapse or expansion from a transcript drag. `Composer.Dock` uses `readingPolicy` and
+its measured height to report when the row is available, blocked or needed for editing.
+The tabs, reading button and composer follow the same read-only progress. The visual lift is
+signed while the measured transcript inset stays fixed.
 
 `NavigationDock.DragHandle` keeps pinned tabs and shortcut tiles attached to their native targets
 through release or cancellation. Keep the keyed source mounted during a pending removal.
@@ -1749,13 +1780,16 @@ comparison next to its text equivalent. `Section separators={false}` groups rows
 need no hairline dividers.
 
 All data-visualization charts live under `packages/ui/src/charts/` and export from
-`@cherrystudio/ui/charts` (also re-exported from `@cherrystudio/ui/components`). Every chart in this
+`@cherrystudio/ui/charts`. Every chart in this
 module is **strictly pure display** — zero gestures, zero animations, direct key-point value labels,
 consistent left Y-axis when shown, and clean empty/edge states.
 
 - `ChartFrame`: lightweight conclusion-first header wrapper (`title`, `value`, `subtitle`, `legend`).
 - `BarChart`: single, signed zero-baseline, and stacked `segments` vertical bars capped at `24pt`
   width with peak emphasis and direct value labels (omits redundant Y-axis when values are shown).
+  For two or three named series, pass `series` and one `{ key, label, values }` per category.
+  Use `mode="grouped"` for signed comparisons on one scale or `mode="stacked"` for
+  nonnegative parts. A missing part leaves a gap for the entire stack.
 - `LineChart`: one to three series on a shared scale with solid/dashed/dotted strokes, gap breaking
   at `null`, and global key-point value labels across all series.
 - `AreaChart`: single-series area chart with a 20%→0% vertical gradient fade to zero, gap breaking,
@@ -1763,11 +1797,20 @@ consistent left Y-axis when shown, and clean empty/edge states.
 - `DonutChart`: 144pt donut with center total, clockwise proportional arcs, chromatic categorical
   palette, legend reflow, and read-only `ValueRow` fallback for zero/negative/missing values.
 - `RankingBarChart`: read-only horizontal bars scaled to the largest positive value, with exact
-  right-aligned tabular amounts.
+  right-aligned tabular amounts. Pass `signed` to draw gains and losses from one zero line.
+  The caller supplies the order.
 - `SparklineChart`: inline trend line beside start and end values, centered flat for constant
   series, stacking below values at large font sizes.
 
 Progress rings used by loading/import screens remain in `components/ring-chart` as `RingChart`.
+
+Use `CardContent` inside `InteractionCard.Inline` for generated answers. Supply validated values,
+localized labels and callbacks. The package owns the row and page layout, control labels, search,
+disclosure, chart summaries, icons, status styling and media presentation. Keep protocol state,
+permissions, attachment resolution and submission in the caller. Forward the validated row to
+`CardContent.Row` as `flow` and give ordered instructions to `CardContent.Steps`. Pass chart samples,
+formatters and a localized `dataLabel` to `CardContent.Chart`. Plots have expandable readings even
+when labels do not fit. Rankings already show each value. Invalid plots show the readings directly.
 
 `InteractionCard.Inline` inherits its background and gutters from the message by default. Pass
 `surface="panel"` for an explicitly requested separate background and inset. Its busy state
@@ -1780,6 +1823,18 @@ shapes and resolves bound values. For an existing image, `AttachmentImage` accep
 read-only markers in normalized image coordinates. The host resolves the attachment and opens
 the full image viewer.
 
+Use `Analytics.Metric` for a standalone result. Pass `change={{ label: '20%', trend: 'up', tone: 'error' }}`
+when a rise is unfavorable. The component displays the direction independently of the tone.
+Use `Analytics.Table` for short comparisons. Supply `text` for every cell, optionally paired with
+`badge` to display that text as a status. Supply a raw number or an object such as
+`sortValue={{ amount: 90, unit: 'min' }}` for measured values. Use `null` for a missing amount.
+CherryUI aligns numeric values and only offers sorting within comparable columns. Units,
+currencies and periods must agree across all nonmissing measurements, even in filtered rows.
+Pass localized `sort.label` and `sort.withFilterLabel` for the disclosure and `ascending`,
+`descending` and `reset` for the sort cycle. Use `filter` for one category column.
+The table keeps column widths stable across filters and groups each record into label/value
+pairs when the full set of columns cannot fit. An optional `action` stays with its row.
+Only the action is interactive. Use `CardContent.Action` to inherit the compact size.
 Use `Analytics.Trend` with `Analytics.Plot` for synchronized views of the same period.
 The host supplies the selected index, display units and labels for assistive technology.
 `Analytics.Ranking` promotes the first three items while `Analytics.Samples` compares
@@ -1856,9 +1911,12 @@ interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.
 
-`WebSurface.Activity` opens a live task without stealing focus. `WebSurface.Stage` keeps the same
-page mounted, blocking user input until manual control is granted. The host owns navigation,
-permission and lifecycle. The blue activity outline is passive and stops on handover.
+`WebSurface.Activity` fits a live mobile viewport inside a single read-only target in the running
+reply. The site stays visible while a cover protects private or suspended pages. On press, the host
+moves the retained native tab into `WebSurface.Stage`. The stage blocks page input until manual
+control is granted. Tapping the task label moves the floating controls between the bottom and top
+edges. Handback reports the unobscured vertical range of the page. The host owns navigation,
+permissions and tab lifetime, and supplies the page to only one surface at a time.
 
 `WebSurface.Renderer` measures a hidden document. `WebSurface.Fragment` fits a supplied HTML
 fragment into a short strip and takes the host's content security policy.
@@ -1984,11 +2042,14 @@ setting is pending or Reduce Motion is on. For keyed replacements in a stable sl
 shared opacity value. It pulses only during active foreground work with motion enabled. Defaults
 are 0.28 to 0.65 over 1300ms per direction and 0.28 at rest.
 
-This entry point also exports `AnchoredDrawer`, `RollingNumber`, `SlideToConfirm`,
-`TactilePressable`, and `useTactilePress` with their public types.
+`MorphSlot`, `useSelectionProgress`, and `useThemeTransition` are the public exports of
+`@cherrystudio/ui/motion`. `RollingNumber`, `SlideToConfirm`, and `TactilePressable` export from
+`@cherrystudio/ui/components`, while raw motion tokens (`duration`, `easing`, `pressMotion`,
+`spring`) and `AnchoredDrawer` stay package-internal inside `packages/ui/src/`.
 
 ```tsx
-import { duration, easing, pressMotion, spring } from '@cherrystudio/ui/motion';
+// Package-internal motion tokens inside packages/ui/src/
+import { duration, easing, pressMotion, spring } from '@ui/motion/tokens';
 
 translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle }));
 ```
@@ -2067,6 +2128,7 @@ Synced source SVGs live in this package under:
 
 ```txt
 packages/ui/icons/general
+packages/ui/icons/launchpad
 packages/ui/icons/providers/light
 packages/ui/icons/providers/dark
 packages/ui/icons/models/light
@@ -2079,6 +2141,8 @@ registries:
 ```txt
 packages/ui/src/icons-webp/general/light
 packages/ui/src/icons-webp/general/dark
+packages/ui/src/icons-webp/launchpad/light
+packages/ui/src/icons-webp/launchpad/dark
 packages/ui/src/icons-webp/models/light
 packages/ui/src/icons-webp/models/dark
 packages/ui/src/icons-webp/providers/light
@@ -2105,6 +2169,7 @@ Scoped generation is also available:
 
 ```sh
 pnpm ui:icons:generate:general
+pnpm ui:icons:generate:launchpad
 pnpm ui:provider-icons:generate
 pnpm ui:icons:generate:models
 ```
@@ -2125,9 +2190,9 @@ theme foreground WebP pairs.
 Icons use static source pairs:
 
 ```ts
-import { resolveIcon, resolveProviderIcon } from '@cherrystudio/ui/icons';
+import { resolveModelIcon, resolveProviderIcon } from '@cherrystudio/ui/icons';
 
-const icon = resolveIcon(modelId, providerId) ?? resolveProviderIcon(providerId);
+const icon = resolveModelIcon(modelId) ?? resolveProviderIcon(providerId);
 const source = icon?.[theme];
 ```
 

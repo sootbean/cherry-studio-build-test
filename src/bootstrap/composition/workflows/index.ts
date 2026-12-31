@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { getLocales } from 'expo-localization';
+import { Platform } from 'react-native';
 
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
 import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
@@ -13,6 +14,7 @@ import type { DbService } from '@/backend/data/db/DbService';
 import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
 import type { BackupRuntime } from '@/backend/services/backup';
 import type { BrowserRuntime } from '@/backend/services/browser';
+import type { CloudRuntime } from '@/backend/services/cloud';
 import type {
   DesktopConnectionManager,
   DesktopConnectionRuntime,
@@ -44,6 +46,7 @@ export type BackendDataApiDependencies = Pick<
   DataApiDependencies,
   | 'agentAvatars'
   | 'mcpServerMutations'
+  | 'notifications'
   | 'pluginCatalog'
   | 'skillAvailability'
   | 'skillInstructions'
@@ -78,7 +81,10 @@ function deferModule<T>(create: () => T) {
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
+    agentHostDependencies: Pick<
+      AgentHostDependencies,
+      'configureVoice' | 'configureProjects' | 'configureApplicationTools'
+    >;
     backgroundExecution: BackgroundExecutionModule;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
@@ -102,7 +108,7 @@ export function createBackend(
     trash: Pick<TrashRuntime, 'trashFile'>;
     account: AccountModule;
     teamAgent: TeamAgentModule;
-    cloud: CloudModule;
+    cloud: CloudModule & Pick<CloudRuntime, 'getNotificationAccount'>;
   },
 ): BackendComposition {
   const { dbService } = infrastructure;
@@ -144,19 +150,17 @@ export function createBackend(
           infrastructure.languageServing.supportsLanguageModel(provider, model)),
     });
   });
-  const getSystemModelSupport = deferModule(
-    (): SystemModelSupportFilter => ({
-      forPainting: async (models) =>
-        getModelSupport().listPaintingModels(models, await services.provider.list(), (id) =>
-          services.provider.getAuthConfig(id),
-        ),
-      filter: async (candidateModels) =>
-        getModelSupport().filterModelsSupportedBySystem(
-          candidateModels,
-          await services.provider.list(),
-        ),
-    }),
-  );
+  const getSystemModelSupport = deferModule((): SystemModelSupportFilter => ({
+    forPainting: async (models) =>
+      getModelSupport().listPaintingModels(models, await services.provider.list(), (id) =>
+        services.provider.getAuthConfig(id),
+      ),
+    filter: async (candidateModels) =>
+      getModelSupport().filterModelsSupportedBySystem(
+        candidateModels,
+        await services.provider.list(),
+      ),
+  }));
   const getModels = deferModule(() => {
     const {
       checkChatModel,
@@ -169,7 +173,8 @@ export function createBackend(
     }: typeof import('@/backend/services/models') = require('@/backend/services/models');
     return createModelsModule({
       ai: {
-        listModels: async (input) => {
+        listModels: async (input, candidate) => {
+          if (candidate) return services.ai.listModels(input, candidate);
           const provider = await services.provider.getByProviderId(input.providerId);
           const catalog = await getLanguageServing().listAuthenticatedModels?.(
             provider,
@@ -403,6 +408,7 @@ export function createBackend(
   });
   const skillStorageWrites = new Set<Promise<unknown>>();
   let skillsStopped = false;
+  let disposeSkillMarketplace: (() => Promise<void>) | null = null;
   const getSkills = deferModule(() => {
     const {
       createSkillMarketplace,
@@ -422,6 +428,7 @@ export function createBackend(
         source: getCherryinSkills(),
       }),
     );
+    disposeSkillMarketplace = () => getSkillMarketplace.peek()?.dispose() ?? Promise.resolve();
     return createSkillsModule({
       marketplace: createLazyServicePort(getSkillMarketplace),
       withStorageWrite(write) {
@@ -465,6 +472,18 @@ export function createBackend(
       preference,
       getLocales().map((locale) => locale.languageTag),
     );
+  let runtimePluginsStopped = false;
+  const getRuntimePlugins = deferModule(() => {
+    if (runtimePluginsStopped) throw new Error('Runtime plugins have stopped');
+    const {
+      createRuntimePluginsModule,
+    }: typeof import('@/backend/services/runtimePlugins') = require('@/backend/services/runtimePlugins');
+    return createRuntimePluginsModule({
+      getRegion: () => infrastructure.region.getRegion(),
+      assertWritable: () => storageMutationGate.assertWritable(),
+    });
+  });
+
   const getVoice = deferModule(() => {
     const {
       createVoice,
@@ -487,6 +506,28 @@ export function createBackend(
     });
   });
 
+  const getServiceSetup = deferModule(() => {
+    const {
+      createServiceSetup,
+    }: typeof import('@/backend/services/serviceSetup') = require('@/backend/services/serviceSetup');
+    const {
+      getBuiltInPluginCatalog,
+    }: typeof import('@/backend/services/builtInMcp') = require('@/backend/services/builtInMcp');
+    return createServiceSetup({
+      pending: (sessionId, approvalId) =>
+        services.agent.pendingServiceApproval(sessionId, approvalId),
+      providers: getProviders(),
+      providerData: services.provider,
+      modelData: services.model,
+      models: getModels(),
+      mcp: services.mcpRuntime,
+      servers: services.mcpServer,
+      mutations: getMcpServerMutations(),
+      plugins: getBuiltInPluginCatalog,
+      connections: () => services.mcpRuntime.pluginAuthorizations.listConnections(),
+    });
+  });
+
   let configuredAgent: MobileAgentHost | undefined;
   const acceptingListeners = new Set<() => void>();
   const notifyAccepting = () => {
@@ -498,6 +539,17 @@ export function createBackend(
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configureApplicationTools({
+      host: agent,
+      support: getSystemModelSupport(),
+      providerStatus: (id) => getProviders().getSetupStatus(id),
+      serviceSetup: {
+        plan: (...args) => getServiceSetup().plan(...args),
+        receipt: (...args) => getServiceSetup().receipt(...args),
+      },
+      diagnostics: { createSession: (context) => getDiagnostics().module.createSession(context) },
+    });
+    infrastructure.agentHostDependencies.configureProjects(() => getRuntimePlugins().projects);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
     if (agent.isAccepting()) notifyAccepting();
@@ -516,6 +568,20 @@ export function createBackend(
     () => infrastructure.remoteAgent,
   );
   const cloud = createLazyServicePort<Backend['cloud']>(() => infrastructure.cloud);
+  const getNotifications = deferModule(() => {
+    const {
+      NotificationRecordService,
+    }: typeof import('@/backend/data/services/notificationRecord') = require('@/backend/data/services/notificationRecord');
+    const {
+      NotificationRuntime,
+    }: typeof import('@/backend/services/notifications') = require('@/backend/services/notifications');
+    return new NotificationRuntime(
+      new NotificationRecordService(services.cache),
+      infrastructure.cloud,
+      services.preference,
+      Platform.OS,
+    );
+  });
   const ssh = createLazyServicePort<Backend['ssh']>(() => infrastructure.ssh, {
     isAvailable: infrastructure.isSshAvailable ?? (() => infrastructure.ssh.isAvailable()),
   });
@@ -726,7 +792,10 @@ export function createBackend(
         kind: 'beforeHost',
         run: async () => {
           skillsStopped = true;
-          await Promise.allSettled([...skillStorageWrites]);
+          await Promise.allSettled([
+            ...skillStorageWrites,
+            disposeSkillMarketplace?.() ?? Promise.resolve(),
+          ]);
         },
       },
     },
@@ -737,6 +806,17 @@ export function createBackend(
         busy: () => paintingStorageWrites.size > 0,
       },
       dispose: { kind: 'none' },
+    },
+    {
+      id: 'runtimePlugins',
+      backup: { kind: 'tracked', busy: () => getRuntimePlugins.peek()?.busy() ?? false },
+      dispose: {
+        kind: 'beforeHost',
+        async run() {
+          runtimePluginsStopped = true;
+          await getRuntimePlugins.peek()?.dispose();
+        },
+      },
     },
     {
       id: 'voice',
@@ -752,6 +832,16 @@ export function createBackend(
       dispose: {
         kind: 'beforeHost',
         run: () => getAppUpdate.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'notifications',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: async () => {
+          getNotifications.peek()?.dispose();
+        },
       },
     },
     {
@@ -816,6 +906,7 @@ export function createBackend(
       account: infrastructure.account,
       teamAgent,
       cloud,
+      notifications: createLazyServicePort<Backend['notifications']>(getNotifications),
       appUpdate: createLazyServicePort<Backend['appUpdate']>(getAppUpdate),
       get backgroundExecution() {
         return infrastructure.backgroundExecution;
@@ -865,6 +956,7 @@ export function createBackend(
       miniApps: createLazyServicePort<Backend['miniApps']>(getMiniApps),
       models: createLazyServicePort<Backend['models']>(getModels),
       modelSetup: createLazyServicePort<Backend['modelSetup']>(getModelSetup),
+      serviceSetup: createLazyServicePort<Backend['serviceSetup']>(getServiceSetup),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
       get plugins() {
@@ -883,6 +975,9 @@ export function createBackend(
       get providers() {
         return getProviders();
       },
+      runtimePlugins: createLazyServicePort<Backend['runtimePlugins']>(
+        () => getRuntimePlugins().module,
+      ),
       get skills() {
         return getSkills();
       },
@@ -894,6 +989,9 @@ export function createBackend(
       voice,
     },
     dataApiDependencies: {
+      get notifications() {
+        return getNotifications().records;
+      },
       get agentAvatars() {
         return getAgentAvatars();
       },

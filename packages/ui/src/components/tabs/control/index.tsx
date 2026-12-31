@@ -1,3 +1,8 @@
+import { haptics } from '@ui/haptics';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager, Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -9,10 +14,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { haptics } from '../../../haptics';
-import { spring } from '../../../motion';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { cn, useCommittedCallback } from '../../../utils';
 import type { TabsItem, TabsProps } from '../tabs.types';
 
 const TRACK_INSET = 4;
@@ -67,7 +68,6 @@ function SegmentedTabs<TValue extends string>({
   items,
   layout = 'fill',
   onValueChange,
-  style,
   testID,
   value,
 }: TabsProps<TValue>) {
@@ -242,7 +242,6 @@ function SegmentedTabs<TValue extends string>({
             return current === next ? current : next;
           });
         }}
-        style={style}
         testID={testID}
       >
         {indicatorWidth > 0 ? (
@@ -315,7 +314,6 @@ export function Tabs<TValue extends string>(props: TabsProps<TValue>) {
     items,
     layout = 'fill',
     onValueChange,
-    style,
     testID,
     value,
     variant = 'segmented',
@@ -335,7 +333,6 @@ export function Tabs<TValue extends string>(props: TabsProps<TValue>) {
         variant === 'underline' && 'w-full gap-6 border-b border-border-subtle',
         variant === 'pill' && 'gap-1.5',
       )}
-      style={style}
       testID={testID}
     >
       {items.map((item) => {

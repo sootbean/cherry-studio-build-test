@@ -48,6 +48,7 @@ import {
 } from '@/backend/data/services/job';
 import type { KeepAliveLease, KeepAliveSource, KeepAliveTask } from '@/backend/services/keepAlive';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
+import { reportAppFailure } from '@/shared/core/logger/appFailureReporting';
 import {
   isTerminalStatus,
   JOB_ERROR_CODES,
@@ -358,7 +359,11 @@ export class JobRuntime extends BaseService {
           });
         });
         if (winner === 'timeout') {
-          logger.warn('cancel timed out — forcing terminal state', { graceMs, jobId });
+          logger.warn('cancel timed out — forcing terminal state', {
+            operation: 'job.cancel.timeout',
+            durationMs: graceMs,
+            jobId,
+          });
           try {
             const interrupted = controller.signal.reason instanceof KeepAliveInterruptionError;
             await this.finalizeJob(
@@ -581,8 +586,8 @@ export class JobRuntime extends BaseService {
       } while (this.pumpDirty && !this.disposed);
     } catch (error) {
       // Disposal fences in-flight writes by throwing; that is shutdown, not failure.
-      // Pass error in context so pump failures stay local and do not expand Sentry reporting.
-      if (!this.disposed) logger.error('pump loop failed', { error, operation: 'job.pump' });
+      if (!this.disposed)
+        logger.error('pump loop failed', error as Error, { operation: 'job.pump' });
     } finally {
       this.pumpRunning = false;
       this.currentLoop = null;
@@ -740,8 +745,10 @@ export class JobRuntime extends BaseService {
     this.recoveryDone ??= this.runRecovery().catch((error) => {
       // Recovery is restartable and every step is fenced; a failure here must
       // not wedge the pump forever.
-      if (!this.disposed)
+      if (!this.disposed) {
         logger.error('startup recovery failed', error as Error, { operation: 'job.recover' });
+        reportAppFailure(error, { module: 'JobRuntime', operation: 'job.recover' });
+      }
     });
     return this.recoveryDone;
   }
@@ -976,7 +983,8 @@ export class JobRuntime extends BaseService {
       if (this.inFlightExecuted.get(row.id) !== binding.executed || this.disposed) return;
 
       logger.warn('handler timeout grace expired — forcing terminal state', {
-        graceMs,
+        operation: 'job.timeout.grace',
+        durationMs: graceMs,
         jobId: row.id,
       });
       void this.finalizeJob(
@@ -996,6 +1004,7 @@ export class JobRuntime extends BaseService {
             jobId: row.id,
             timeout: timeoutError.message,
           });
+          reportAppFailure(error, { module: 'JobRuntime', operation: 'job.timeout.persist' });
         })
         .finally(() => this.releaseKeepAliveAfterPump(this.activeKeepAliveLeases.get(row.id)));
     }, graceMs);
@@ -1037,7 +1046,10 @@ export class JobRuntime extends BaseService {
         );
         if (this.executionWritesRetired) return;
         if (updated === 0) {
-          logger.warn('patchMetadata fenced: job is no longer running', { jobId: row.id });
+          logger.warn('patchMetadata fenced: job is no longer running', {
+            operation: 'job.patch_metadata.fenced',
+            jobId: row.id,
+          });
         }
         currentMetadata = merged;
       },
@@ -1097,6 +1109,16 @@ export class JobRuntime extends BaseService {
           const backoffMs = computeBackoff(retryPolicy, row.attempt + 1);
           await this.scheduleRetry(row.id, row.attempt + 1, this.now() + backoffMs, error);
         } else {
+          if (!userCancel) {
+            logger.warn('Job failed terminally', err instanceof Error ? err : undefined, {
+              operation: 'job.failed',
+              jobId: row.id,
+              taskKind: row.type,
+              code: error.code,
+              retryAttempt: row.attempt,
+              retryable: error.retryable,
+            });
+          }
           await this.finalizeJob(row.id, userCancel ? 'cancelled' : 'failed', undefined, error, [
             'running',
           ]);
@@ -1114,9 +1136,7 @@ export class JobRuntime extends BaseService {
     // leaves the row `running` for the next cold start's recovery.
     task.catch(async (leaked: unknown) => {
       if (this.executionWritesRetired) return;
-      // Pass error in context so leaked pipeline errors stay local and do not expand Sentry reporting.
-      logger.error('spawnExecute leaked past the job pipeline', {
-        error: leaked,
+      logger.error('spawnExecute leaked past the job pipeline', leaked as Error, {
         operation: 'job.execute.leak',
       });
       await this.finalizeJob(
@@ -1167,6 +1187,7 @@ export class JobRuntime extends BaseService {
       logger.error('finalizeJob: terminal write failed — synthesizing snapshot', txFailed, {
         operation: 'job.finalize.persist',
       });
+      reportAppFailure(txFailed, { module: 'JobRuntime', operation: 'job.finalize.persist' });
     }
     if (retired) return false;
 
@@ -1180,8 +1201,9 @@ export class JobRuntime extends BaseService {
         this.resolveFinished(jobId, persisted);
       } else {
         logger.warn('finalizeJob fenced: row is not in an expected state', {
+          operation: 'job.finalize.fenced',
           jobId,
-          status: persisted?.status,
+          jobStatus: persisted?.status,
         });
       }
       this.schedulePump();
@@ -1213,7 +1235,10 @@ export class JobRuntime extends BaseService {
           type: snapshot.type,
         });
       } catch (settledError) {
-        logger.warn('handler.onSettled threw — ignoring', settledError as Error);
+        logger.warn('handler.onSettled threw — ignoring', settledError as Error, {
+          operation: 'job.on_settled',
+          jobId,
+        });
       }
     }
     return !!persisted && !txFailed && snapshot.status === 'completed';
@@ -1238,11 +1263,13 @@ export class JobRuntime extends BaseService {
       });
     } catch (retryWriteError) {
       if (this.executionWritesRetired) return;
-      // Pass error in context so retry persistence errors stay local and do not expand Sentry reporting.
-      logger.error('scheduleRetry: persist failed — degrading to terminal failed', {
-        error: retryWriteError,
-        operation: 'job.retry.persist',
-      });
+      logger.error(
+        'scheduleRetry: persist failed — degrading to terminal failed',
+        retryWriteError as Error,
+        {
+          operation: 'job.retry.persist',
+        },
+      );
       await this.finalizeJob(
         jobId,
         'failed',
@@ -1260,7 +1287,10 @@ export class JobRuntime extends BaseService {
     }
     if (retired) return;
     if (updated === 0) {
-      logger.warn('scheduleRetry fenced: job is no longer running — dropping retry', { jobId });
+      logger.warn('scheduleRetry fenced: job is no longer running — dropping retry', {
+        operation: 'job.retry.fenced',
+        jobId,
+      });
       return;
     }
     await this.armDelayedTimer();

@@ -1,14 +1,13 @@
 import ArrowUpIcon from '@cherrystudio/app-icons/icons/arrow-up';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Button } from '@ui/components/button';
+import { DisclosureChevron, DisclosureContent } from '@ui/components/disclosure';
+import { Surface } from '@ui/components/surface';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
 import type { PropsWithChildren } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-
-import { Button } from '../../../button';
-import { DisclosureChevron, DisclosureContent } from '../../../disclosure';
-import { Surface } from '../../../surface';
-import { TactilePressable } from '../../../tactile-pressable';
-import { Typography } from '../../../typography';
-import { Glyph } from '../../../typography/glyph';
 
 type QueueAction = { label: string; onPress: () => void; testID?: string };
 
@@ -58,6 +57,7 @@ function Queue({
 
 function Item({
   detail,
+  disabled = false,
   loading,
   position,
   preview,
@@ -66,15 +66,17 @@ function Item({
   title,
 }: {
   detail?: string;
+  disabled?: boolean;
   loading?: 'submit' | 'remove';
   position: number;
   preview: QueueAction;
-  submit: QueueAction;
+  submit?: QueueAction;
   remove: QueueAction;
   title: string;
 }) {
-  const pending = loading !== undefined;
+  const pending = disabled || loading !== undefined;
   const steering = loading === 'submit';
+  const removing = loading === 'remove';
   return (
     <View className="min-h-10 flex-row items-center gap-2">
       {/* Sending order: the first row is the next to run. */}
@@ -91,23 +93,25 @@ function Item({
         <Typography.Compact numberOfLines={1}>{title}</Typography.Compact>
         {detail ? <Typography.Caption numberOfLines={1}>{detail}</Typography.Caption> : null}
       </TactilePressable>
-      <Button
-        accessibilityLabel={submit.label}
-        disabled={pending}
-        loading={steering}
-        icon={<Glyph icon={ArrowUpIcon} size="inherit" tone="muted" />}
-        onPress={submit.onPress}
-        size="xs"
-        variant="ghost"
-        testID={submit.testID}
-      >
-        {submit.label}
-      </Button>
+      {submit ? (
+        <Button
+          accessibilityLabel={submit.label}
+          disabled={pending}
+          loading={steering}
+          icon={<Glyph icon={ArrowUpIcon} size="inherit" tone="muted" />}
+          onPress={submit.onPress}
+          size="xs"
+          variant="ghost"
+          testID={submit.testID}
+        >
+          {submit.label}
+        </Button>
+      ) : null}
       <Button
         accessibilityLabel={remove.label}
         disabled={pending}
         icon={<Glyph icon={XIcon} size="inherit" tone="muted" />}
-        loading={pending && !steering}
+        loading={removing}
         onPress={remove.onPress}
         shape="pill"
         size="xs"

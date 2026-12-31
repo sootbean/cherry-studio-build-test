@@ -1,6 +1,9 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { haptics } from '@ui/haptics';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import {
   Children,
   cloneElement,
@@ -13,9 +16,6 @@ import {
 } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { haptics } from '../../haptics';
-import { cn } from '../../utils';
-import { pressSurface } from '../../utils/press-surface';
 import { Image, type ImageProps } from '../image';
 import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
 import { LockedMark } from '../locked/locked-mark';
@@ -127,7 +127,7 @@ function SectionItem({
   const inLockedGroup = useIsInLockedGroup();
   const surface: SectionSurface = inLockedGroup ? 'card' : sectionSurface;
   const showsLockMark = isLocked && !marksItself && !inLockedGroup;
-  const shouldShowChevron = !isLocked && (showChevron ?? (Boolean(onPress) && trailing == null));
+  const shouldShowChevron = showChevron && Boolean(onPress) && !isLocked;
   const resolvedAccessibilityLabel =
     accessibilityLabel ?? (typeof label === 'string' ? label : undefined);
   const resolvedAccessibilityState = {
@@ -165,7 +165,7 @@ function SectionItem({
         ) : null}
         {shouldShowChevron ? (
           <View className="shrink-0" testID="section-chevron">
-            <ChevronRightIcon className="size-5 text-muted-foreground" />
+            <ChevronRightIcon className="size-4 text-foreground-tertiary" />
           </View>
         ) : null}
         {showsLockMark ? (
@@ -293,7 +293,6 @@ function SectionRadioItem({ onPressedChange, selected, ...props }: InternalSecti
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
       onPressedChange={onPressedChange}
-      showChevron={false}
       trailing={selected ? <CheckIcon className="size-5 text-foreground" /> : undefined}
     />
   );
@@ -317,7 +316,6 @@ function SectionSelectItem({
       }
       locked={isLocked}
       onPressedChange={onPressedChange}
-      showChevron={false}
       trailing={
         <View className="min-w-0 flex-row items-center justify-end gap-1">
           {valueLeading ? (
@@ -326,7 +324,7 @@ function SectionSelectItem({
           {renderTextSlot(value, 'min-w-0 shrink text-right text-base text-foreground', 1)}
           {isLocked ? null : (
             <ChevronDownIcon
-              className="size-5 shrink-0 text-muted-foreground"
+              className="size-4 shrink-0 text-foreground-tertiary"
               testID="section-select-chevron"
             />
           )}
@@ -358,7 +356,6 @@ function SectionSwitchItem({
         onValueChange(!value);
       }}
       onPressedChange={onPressedChange}
-      showChevron={false}
       trailing={<SwitchIndicator disabled={disabled} locked={isLocked} value={value} />}
     />
   );
@@ -411,7 +408,6 @@ function hasLeadingContent(node: ReactNode): boolean {
 
 function SectionRoot({
   children,
-  className,
   contentClassName,
   padded,
   separators = true,
@@ -435,7 +431,7 @@ function SectionRoot({
   const showSeparators = variant === 'grouped' && separators && !padded;
 
   return (
-    <View className={cn(nested ? 'pt-1' : 'gap-1', className)} {...viewProps}>
+    <View className={nested ? 'pt-1' : 'gap-1'} {...viewProps}>
       {title !== undefined || headers.length > 0 ? (
         <View className={nested ? 'px-4' : 'px-3'}>
           {title !== undefined ? <SectionHeader title={title} /> : headers}
@@ -496,9 +492,11 @@ SectionSwitchItem.displayName = 'Section.SwitchItem';
 
 function Facts({ children, grouped }: { children: ReactNode; grouped?: boolean }) {
   return grouped ? (
-    <SectionRoot variant="plain" className="pb-3" contentClassName="gap-2">
-      {children}
-    </SectionRoot>
+    <View className="pb-3">
+      <SectionRoot variant="plain" contentClassName="gap-2">
+        {children}
+      </SectionRoot>
+    </View>
   ) : (
     <View className="gap-2 pb-3">{children}</View>
   );

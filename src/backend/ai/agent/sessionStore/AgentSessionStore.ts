@@ -24,6 +24,14 @@ import type { RuntimeContextCheckpoint } from '../runtime';
 /** Only successful built-in load receipts and Host-written user selections count. */
 export type StoredSkillActivation = { messageId: string; activation: SkillActivation };
 
+export type ContextCheckpointCursor = {
+  beforeAssistantMessageId: string;
+  promptMode: 'raw' | 'managed';
+  rejectedSummaryBoundary?: string;
+  /** A verified summary already covers everything before this question. */
+  nativeSinceUserMessageId?: string;
+};
+
 export type StoredRuntimeContextCheckpoint = {
   assistantMessageId: string;
   checkpoint: unknown;
@@ -237,7 +245,14 @@ export interface AgentSessionStore {
   /** Permanently deletes the Session and cascades its messages. */
   deleteSession(sessionId: string): Promise<boolean>;
   /** Moves an active Session to the 30-day trash and promotes active direct child forks. */
-  trashSession(sessionId: string): Promise<boolean>;
+  trashSession(
+    sessionId: string,
+    expected?: { updatedAt: number; hasForks: boolean },
+  ): Promise<boolean>;
+  /** Check titles and rename visible top-level sessions in one transaction. */
+  renameSessionsForTool(
+    changes: readonly { id: string; title: string; expected: string }[],
+  ): Promise<AgentSessionView[]>;
   /** Active (non-trashed) Session ids belonging to an Agent. */
   listActiveSessionIdsByAgent(agentId: string): Promise<string[]>;
   /** Assistant rows still `pending`/`streaming`; the Host matches them against engine state. */
@@ -376,7 +391,13 @@ export interface AgentSessionStore {
     sessionId: string,
     afterTurnId: string | null,
     through?: string | null,
-    options?: { includeReferencedFiles?: boolean; signal?: AbortSignal },
+    options?: {
+      includeReferencedFiles?: boolean;
+      signal?: AbortSignal;
+      replayFromUserMessageId?: string;
+      /** A legacy split point must still be on the selected path after the anchor. */
+      resumeTurnId?: string;
+    },
   ): Promise<StoredRuntimeTurnContext>;
 
   /** Skill load receipts and explicit selections across the history, oldest first. */
@@ -396,13 +417,21 @@ export interface AgentSessionStore {
    * Returns the newest assistant row of the history carrying an opaque
    * checkpoint candidate. `excludeAssistantMessageId` skips one answer, so a
    * retry does not resume from a summary of the very answer it is replacing.
+   * A cursor moves strictly behind a rejected candidate on the same branch.
    */
   getLatestContextCheckpoint(
     sessionId: string,
     excludeAssistantMessageId?: string,
     through?: string | null,
     signal?: AbortSignal,
+    cursor?: ContextCheckpointCursor,
   ): Promise<StoredRuntimeContextCheckpoint | null>;
+  /** Only plain conversation text can be summarized across prompt-mode boundaries. */
+  hasTextOnlyPrefix(
+    sessionId: string,
+    firstRetainedUserMessageId: string,
+    signal?: AbortSignal,
+  ): Promise<boolean>;
   /** Save idle background compaction without replacing the already committed answer or timing. */
   saveContextCheckpoint(
     assistantMessageId: string,

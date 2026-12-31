@@ -1,13 +1,14 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { type ReactNode, use, useMemo } from 'react';
 import { type AccessibilityState, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Ellipse, Line, Path } from 'react-native-svg';
 
-import { ContentStack, Inline } from '../../layout/content-stack';
-import { layoutSpacing } from '../../layout/spacing';
-import { cn, useThemeColor } from '../../utils';
-import { pressSurface } from '../../utils/press-surface';
 import { Image, type ImageProps } from '../image';
 import { Spinner } from '../loading/spinner';
 import { TactilePressable } from '../tactile-pressable';
@@ -156,20 +157,22 @@ function Option({
 }
 
 export type PickerChoiceProps = {
+  disabled?: boolean;
   label: string;
   icon: ReactNode;
   onPress: () => void;
   selected: boolean;
 };
 
-function Choice({ label, icon, selected, onPress }: PickerChoiceProps) {
+function Choice({ disabled = false, label, icon, selected, onPress }: PickerChoiceProps) {
   return (
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ disabled, selected }}
       className="min-h-12 flex-row items-center gap-3 px-6 active:opacity-60"
-      onPress={onPress}
+      disabled={disabled}
+      onPress={disabled ? undefined : onPress}
     >
       {icon}
       <Typography.Body fit="remaining" numberOfLines={2}>

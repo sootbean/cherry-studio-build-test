@@ -12,16 +12,16 @@ import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
 
-import type { ConversationFailure } from '@/frontend/appShell/conversation';
-import type {
-  ConversationInput,
-  UndeliveredMessage,
+import { type ConversationFailure, ConversationReadError } from '@/frontend/appShell/conversation';
+import {
+  type ConversationInput,
+  RemoteModelPicker,
+  type UndeliveredMessage,
 } from '@/frontend/appShell/conversation/remote';
 import { useComposerPresentationActions } from '@/frontend/components/Composer';
 import { useI18n } from '@/frontend/i18n';
 
 import { conversationFailureKey } from '../../runtime/conversationFailure';
-import { RemoteModelPicker } from '../RemoteModelPicker';
 
 const REASON_KEYS = {
   changed: 'remoteAgent.undelivered.reason.changed',
@@ -85,9 +85,11 @@ function messageText(message: UndeliveredMessage) {
  * deliver it. Pending work is recovered silently by the journal and never appears here.
  */
 export function UndeliveredMessageRow({
+  agentAvatarUri,
   message,
   onEdit,
 }: {
+  agentAvatarUri?: string;
   message?: UndeliveredMessage;
   onEdit(input: ConversationInput): void | Promise<void>;
 }) {
@@ -109,6 +111,11 @@ export function UndeliveredMessageRow({
   }
   const { reason, edit } = describe(shown);
   const modelRecovery = shown.resendWithModel;
+  const isRetired =
+    shown.resend.availability.state === 'disabled' &&
+    (shown.resend.availability.reason === 'retired' ||
+      shown.resend.availability.reason === 'needs-repair' ||
+      shown.resend.availability.reason === 'not-authorized');
   const editLabel = t(
     modelRecovery?.defaultOnly
       ? 'remoteAgent.followAgentModel'
@@ -117,6 +124,7 @@ export function UndeliveredMessageRow({
         : 'common.edit',
   );
   const editDisabled = !!resending || modelRecovery?.availability.state === 'disabled';
+  const discardDisabled = !!resending || isRetired;
   const summary = t('remoteAgent.undelivered.summary', { reason: t(REASON_KEYS[reason]) });
   const text = messageText(shown);
   const resend = async (execute = () => shown.resend.execute(undefined)) => {
@@ -148,7 +156,18 @@ export function UndeliveredMessageRow({
   };
   const discard = () => {
     setDetails(false);
-    shown.discard();
+    try {
+      shown.discard();
+    } catch (error) {
+      toast.show({
+        label: t(
+          error instanceof ConversationReadError
+            ? conversationFailureKey(error.failure)
+            : 'remoteAgent.loadFailed',
+        ),
+        variant: 'danger',
+      });
+    }
   };
 
   return (
@@ -180,7 +199,7 @@ export function UndeliveredMessageRow({
           size="xs"
           variant="ghost"
           accessibilityLabel={t('remoteAgent.undelivered.discard')}
-          disabled={!!resending}
+          disabled={discardDisabled}
           icon={<Glyph icon={XIcon} size="inherit" tone="muted" />}
           onPress={discard}
         />
@@ -190,6 +209,7 @@ export function UndeliveredMessageRow({
           key={shown.id}
           open={modelPickerFor === shown.id}
           agent={modelRecovery.agent}
+          agentAvatarUri={agentAvatarUri}
           confirmLabel={t('remoteAgent.undelivered.resend')}
           onClose={() => setModelPickerFor(undefined)}
           onSelect={(model) => {
@@ -207,7 +227,7 @@ export function UndeliveredMessageRow({
           footer={
             <Inline align="stretch" gap="item">
               <ContentStack size="remaining">
-                <Button variant="secondary" onPress={discard}>
+                <Button variant="secondary" disabled={discardDisabled} onPress={discard}>
                   {t('remoteAgent.undelivered.discard')}
                 </Button>
               </ContentStack>

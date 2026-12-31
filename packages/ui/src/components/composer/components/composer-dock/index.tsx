@@ -1,4 +1,25 @@
 import {
+  getComposerBottomPadding,
+  getComposerKeyboardStickyOffset,
+} from '@ui/components/composer/utils/composer-dock-layout';
+import {
+  composerActionSize,
+  surfacePaddingBottom,
+  surfacePaddingTop,
+} from '@ui/components/composer/utils/composer-layout';
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { resolveAndroidGlassSurface } from '@ui/components/surface/surface-frame/android-glass-surface';
+import { dockMetrics, resolveFloatingDockBottomPadding } from '@ui/layout/dock-metrics';
+import {
+  ConversationReadingContext,
+  type ReadingDockAvailability,
+  readingDrop,
+} from '@ui/layout/reading-dock';
+import { ConversationEdgeContext } from '@ui/materials/conversation-edge';
+import { EdgeScrim } from '@ui/materials/edge-scrim';
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
+import { useLiquidBackdropId } from '@ui/utils/liquid-backdrop-context';
+import {
   type PropsWithChildren,
   type ReactNode,
   type RefObject,
@@ -12,6 +33,7 @@ import {
 } from 'react';
 import {
   type LayoutChangeEvent,
+  Platform,
   Pressable,
   type StyleProp,
   StyleSheet,
@@ -31,17 +53,9 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
-import { ConversationEdgeContext } from '../../../../materials/conversation-edge';
-import { EdgeScrim } from '../../../../materials/edge-scrim';
-import { useNativeLiquidGlass } from '../../../../materials/use-glass-capabilities';
-import { ProgressiveBlur } from '../../../progressive-blur';
-import {
-  composerHorizontalScreenInset,
-  previewBottomInset,
-  getComposerBottomPadding,
-  getComposerKeyboardStickyOffset,
-} from '../../utils/composer-dock-layout';
 import { useComposerExpansion } from '../composer-expansion';
+
+export { ComposerClearance } from '../composer-clearance';
 
 const COMPOSER_DOCK_FADE_HEIGHT = 20;
 const COMPOSER_DOCK_FADE_OVERLAP = 1;
@@ -91,6 +105,8 @@ export type ComposerDockProps = PropsWithChildren<{
    * UI thread: focus lifts the dock on the keyboard's first frame, not after a React commit.
    */
   keyboardTracking?: SharedValue<boolean>;
+  /** Only an empty, resting conversation editor can share a row with navigation. */
+  readingPolicy?: { editingActive: SharedValue<boolean>; hasDraft: boolean };
   onHeightChange?: (height: number) => void;
   onLayout?: (event: LayoutChangeEvent) => void;
 }>;
@@ -104,14 +120,17 @@ export function ComposerDock({
   layoutMode = 'floating',
   collapseLabel = 'Collapse editor',
   keyboardTracking,
+  readingPolicy,
   onHeightChange,
   onLayout,
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
   const edge = use(ConversationEdgeContext);
-  const usesNativeLiquidGlass = useNativeLiquidGlass();
+  const scopedBackdropId = useLiquidBackdropId();
+  const usesGlassSurface =
+    useNativeLiquidGlass() || resolveAndroidGlassSurface(scopedBackdropId) !== null;
   const backgroundClassName =
-    !surface || edge || usesNativeLiquidGlass
+    !surface || edge || usesGlassSurface
       ? undefined
       : surface === 'conversation'
         ? 'bg-chat-background'
@@ -135,9 +154,15 @@ export function ComposerDock({
   const contentInset = expansion?.meta.contentInset;
   const dockLift = expansion?.meta.dockLift;
   const editorMorphing = expansion?.meta.editorMorphing;
+  const pendingEditorGrowth = expansion?.meta.pendingEditorGrowth;
   const editorMorphShift = expansion?.meta.editorMorphShift;
   const sheetOffset = expansion?.meta.sheetOffset;
   const keyboardFlightDelta = expansion?.meta.keyboardFlightDelta;
+  const reading = use(ConversationReadingContext);
+  const canShareRow = isExpandable && layoutMode === 'expandable-overlay' && restingExtraOffset > 0;
+  const readingProgress = canShareRow && readingPolicy ? reading?.progress : undefined;
+  const dropDistance =
+    bottomPadding + restingExtraOffset - resolveFloatingDockBottomPadding(bottom, Platform.OS);
 
   const recordCompactHeight = useCallback(
     (height: number) => {
@@ -174,25 +199,37 @@ export function ComposerDock({
     },
   );
 
-  // The list uses the settled compact footprint. Intermediate editor layout events only move
-  // visual accessories. Manual expansion separately keeps the compact footprint reserved.
+  // The editor keeps the Android toolbar reserved until native layout catches up
+  // or reflow cancels the growth. Manual expansion also keeps the compact inset frozen.
   useAnimatedReaction(
     () =>
-      isExpandable && !isPresented && !editorMorphing?.get() ? compactDockHeight?.get() : undefined,
+      isExpandable && !isPresented && !editorMorphing?.get() && !pendingEditorGrowth?.get()
+        ? compactDockHeight?.get()
+        : undefined,
     (height) => {
-      if (height !== undefined && height !== contentInset?.get()) contentInset?.set(height);
+      if (height !== undefined && contentInset && height !== contentInset.get()) {
+        contentInset.set(height);
+      }
     },
   );
 
   const compactStickyTranslation = useDerivedValue(() => {
     const isTracking = keyboardTracking?.get() ?? true;
-    if (!isTracking) return 0;
-    const baseTranslation = keyboardHeight.get() + keyboardProgress.get() * keyboardOffset;
+    const baseTranslation = isTracking
+      ? keyboardHeight.get() + keyboardProgress.get() * keyboardOffset
+      : 0;
     const collapsedExtraOffset = Math.min(restingExtraOffset, Math.max(0, -baseTranslation));
-    return baseTranslation + collapsedExtraOffset;
+    const drop = readingProgress
+      ? readingDrop(readingProgress.get()) * Math.max(0, dropDistance + baseTranslation)
+      : 0;
+    return baseTranslation + collapsedExtraOffset + drop;
   });
   useAnimatedReaction(
-    () => (isExpandable ? Math.max(0, -compactStickyTranslation.get()) : 0),
+    // Keep the list's measured inset stable. Only visual affordances follow this signed lift.
+    () => {
+      const translation = compactStickyTranslation.get();
+      return isExpandable && translation !== 0 ? -translation : 0;
+    },
     (lift) => dockLift?.set(lift),
   );
   const stickyStyle = useAnimatedStyle(() => {
@@ -238,7 +275,7 @@ export function ComposerDock({
   const dockPaddingStyle = useMemo(
     () => ({
       paddingBottom: bottomPadding + restingExtraOffset,
-      paddingHorizontal: isPresented ? 0 : composerHorizontalScreenInset,
+      paddingHorizontal: isPresented ? 0 : dockMetrics.DOCK_HORIZONTAL_INSET,
     }),
     [bottomPadding, isPresented, restingExtraOffset],
   );
@@ -286,12 +323,24 @@ export function ComposerDock({
       ) : null}
       {isExpandable ? (
         <View
+          ref={expansion.meta.compactRef}
           collapsable={false}
           className={isPresented ? 'overflow-hidden rounded-t-4xl' : undefined}
           onLayout={layoutHandler}
           pointerEvents="box-none"
           style={dockPaddingStyle}
         >
+          {readingProgress && reading && readingPolicy ? (
+            <ComposerRowAvailability
+              {...readingPolicy}
+              compactHeight={expansion.meta.compactDockHeight}
+              floor={bottomPadding + restingExtraOffset}
+              onAvailabilityChange={reading.row.reportAvailability}
+              onDraftChange={reading.actions.expand}
+              onRelease={reading.row.release}
+              presented={expansion.meta.isPresentedSignal}
+            />
+          ) : null}
           {edge === 'system' ? (
             <ProgressiveBlur.EdgeContainer
               edge="bottom"
@@ -348,6 +397,42 @@ export function ComposerDock({
   );
 }
 
+// Only the focused editor measures whether it can share the navigation row.
+function ComposerRowAvailability({
+  compactHeight,
+  editingActive,
+  floor,
+  hasDraft,
+  onAvailabilityChange,
+  onDraftChange,
+  onRelease,
+  presented,
+}: NonNullable<ComposerDockProps['readingPolicy']> & {
+  compactHeight: SharedValue<number>;
+  floor: number;
+  onAvailabilityChange: (availability: ReadingDockAvailability) => void;
+  onDraftChange: () => void;
+  onRelease: () => void;
+  presented: SharedValue<boolean>;
+}) {
+  const restingHeight = floor + composerActionSize + surfacePaddingTop + surfacePaddingBottom;
+  useLayoutEffect(() => onRelease, [onRelease]);
+  // A scroll made while drafting must not fold the dock later on send or clear.
+  useLayoutEffect(() => {
+    if (!hasDraft) return;
+    onDraftChange();
+    return onDraftChange;
+  }, [hasDraft, onDraftChange]);
+
+  useAnimatedReaction((): ReadingDockAvailability => {
+    if (editingActive.get() || presented.get()) return 'editing';
+    const height = compactHeight.get();
+    const compact = height > floor && height <= restingHeight + 1;
+    return !hasDraft && compact ? 'available' : 'blocked';
+  }, onAvailabilityChange);
+  return null;
+}
+
 function ComposerDockFade({
   backgroundClassName,
   floorHeightStyle,
@@ -399,74 +484,6 @@ function ComposerDockFade({
   );
 }
 
-const clearanceClasses = {
-  fill: 'flex-1',
-  greeting: 'flex-1 items-center justify-center px-6',
-  empty: 'flex-1 items-center justify-center px-8',
-  notice: 'flex-1 justify-center gap-3 px-8',
-} as const;
-
-type ComposerClearanceProps = PropsWithChildren<{
-  layout?: 'fill' | 'greeting' | 'empty' | 'notice';
-  /** Space kept above the floating composer's compact height. */
-  contentBottomInset?: number;
-}>;
-
-/** A centered state that stays above the floating composer without rerendering as it resizes. */
-export function ComposerClearance({
-  children,
-  layout = 'fill',
-  contentBottomInset = layout === 'empty' ? previewBottomInset : 0,
-}: ComposerClearanceProps) {
-  const composer = useComposerExpansion()?.meta;
-  const composerInset = composer?.contentInset;
-  const dockLift = composer?.dockLift;
-  const liveDockHeight = composer?.compactDockHeight;
-  const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
-  const keyboardOffset = getComposerKeyboardStickyOffset(useSafeAreaInsets().bottom);
-  // Split static resting padding from per-frame GPU translation so keyboard frames never
-  // trigger Fabric layout commits.
-  const paddingStyle = useAnimatedStyle(() => ({
-    paddingBottom: contentBottomInset + (composerInset?.get() ?? 0),
-  }));
-  const translateStyle = useAnimatedStyle(() => {
-    const settledHeight = composerInset?.get() ?? 0;
-    const lift =
-      dockLift?.get() ??
-      Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
-    const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
-    const translateY = -(lift + heightDelta) / 2;
-    return {
-      transform: [{ translateY: translateY === 0 ? 0 : translateY }],
-    };
-  });
-
-  // Shrink-wrap centered states inside a non-collapsing boundary so translating them during
-  // keyboard motion does not invalidate the full-screen LiquidBackdropHostView bounds.
-  return (
-    <Animated.View className={clearanceClasses[layout]} style={paddingStyle}>
-      {layout === 'fill' ? (
-        <Animated.View className="flex-1" style={translateStyle}>
-          {children}
-        </Animated.View>
-      ) : (
-        <View
-          collapsable={false}
-          className={layout === 'notice' ? 'w-full' : 'w-full items-center'}
-        >
-          <Animated.View
-            className={layout === 'notice' ? 'w-full gap-3' : 'w-full items-center'}
-            style={translateStyle}
-          >
-            {children}
-          </Animated.View>
-        </View>
-      )}
-    </Animated.View>
-  );
-}
-
-/** Continue a sheet's dark surface behind the composer without obscuring its expansion. */
 export function ComposerSheetBackdrop() {
   const { bottom } = useSafeAreaInsets();
   return (

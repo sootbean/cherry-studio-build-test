@@ -16,6 +16,8 @@ import java.lang.ref.WeakReference
 import kotlin.math.abs
 
 internal interface LiquidBackdropConsumer {
+  val consumerView: View
+  val currentBackdropHost: LiquidBackdropHostView?
   fun onBackdropHostChanged(host: LiquidBackdropHostView?)
   fun onBackdropContentDirty()
   fun isConsumerVisibleOnScreen(): Boolean
@@ -27,36 +29,41 @@ internal interface LiquidBackdropConsumer {
  * consumers ([LiquidEdgeBlurView], [LiquidGlassSurfaceView]) by a React `backdropId`.
  *
  * Also supports [ACTIVE_BACKDROP_ID] for floating overlays mounted in separate Portal / Modal /
- * OverKeyboardView windows above the active screen, binding them to the topmost visible host.
+ * OverKeyboardView windows or sibling shell docks above the active screen, resolving each consumer
+ * to the topmost visible non-ancestor host so a descendant view can never sample its own ancestor
+ * `RenderNode`.
  */
 internal object LiquidBackdropRegistry {
   const val ACTIVE_BACKDROP_ID = "__active__"
-  private const val ACTIVE_HOST_CACHE_WINDOW_MS = 4L
 
   private val hosts = HashMap<String, WeakReference<LiquidBackdropHostView>>()
   private val hostStack = ArrayList<WeakReference<LiquidBackdropHostView>>(8)
   private val consumers = HashMap<String, MutableList<WeakReference<LiquidBackdropConsumer>>>()
-  private var cachedActiveHost: WeakReference<LiquidBackdropHostView>? = null
-  private var cachedActiveAtMs = 0L
 
-  private fun getOrResolveActiveHost(): LiquidBackdropHostView? {
-    val now = SystemClock.uptimeMillis()
-    if (now - cachedActiveAtMs < ACTIVE_HOST_CACHE_WINDOW_MS) {
-      val cached = cachedActiveHost?.get()
-      if (cached == null || (cached.hostEnabled && cached.isActuallyVisibleOnScreen())) {
-        return cached
-      }
+  /**
+   * Returns `true` when [ancestor] is [view] itself or sits above [view] in the View hierarchy.
+   * Sampling an ancestor [LiquidBackdropHostView] embeds a retained child `RenderNode` cycle
+   * (`host.contentNode -> child.mRenderNode -> glassNode -> host.contentNode`) that overflows
+   * HWUI's `RenderThread` stack on subsequent frames.
+   */
+  fun isAncestorOf(ancestor: View, view: View): Boolean {
+    var cur: View? = view
+    while (cur != null) {
+      if (cur === ancestor) return true
+      cur = cur.parent as? View
     }
-    return pruneAndResolveActiveHost()
+    return false
   }
 
-  private fun pruneAndResolveActiveHost(): LiquidBackdropHostView? {
+  private fun resolveActiveHostFor(consumer: LiquidBackdropConsumer): LiquidBackdropHostView? {
+    val view = consumer.consumerView
     val explicitRoot = hosts[ACTIVE_BACKDROP_ID]?.get()
-    if (explicitRoot != null && explicitRoot.hostEnabled && explicitRoot.isActuallyVisibleOnScreen()) {
-      if (cachedActiveHost?.get() !== explicitRoot) {
-        cachedActiveHost = WeakReference(explicitRoot)
-      }
-      cachedActiveAtMs = SystemClock.uptimeMillis()
+    if (
+      explicitRoot != null &&
+      explicitRoot.hostEnabled &&
+      explicitRoot.isActuallyVisibleOnScreen() &&
+      !isAncestorOf(explicitRoot, view)
+    ) {
       return explicitRoot
     }
 
@@ -66,27 +73,48 @@ internal object LiquidBackdropRegistry {
       val candidate = hostStack[i].get()
       if (candidate == null) {
         hostStack.removeAt(i)
-      } else if (active == null && candidate.hostEnabled && candidate.isActuallyVisibleOnScreen()) {
+      } else if (
+        active == null &&
+        candidate.hostEnabled &&
+        candidate.isActuallyVisibleOnScreen() &&
+        !isAncestorOf(candidate, view)
+      ) {
         active = candidate
       }
       i -= 1
     }
-    if (cachedActiveHost?.get() !== active) {
-      cachedActiveHost = active?.let { WeakReference(it) }
-    }
-    cachedActiveAtMs = SystemClock.uptimeMillis()
     return active
   }
 
-  internal fun refreshActiveConsumers() {
-    cachedActiveAtMs = 0L
-    val active = pruneAndResolveActiveHost()
-    forEachConsumer(ACTIVE_BACKDROP_ID) { it.onBackdropHostChanged(active) }
-    active?.onConsumerCountChanged()
+  private fun resolveHostForConsumer(
+    id: String,
+    consumer: LiquidBackdropConsumer,
+  ): LiquidBackdropHostView? {
+    if (id == ACTIVE_BACKDROP_ID) {
+      return resolveActiveHostFor(consumer)
+    }
+    val host = hosts[id]?.get() ?: return null
+    return if (isAncestorOf(host, consumer.consumerView)) null else host
   }
 
-  fun isActiveHost(host: LiquidBackdropHostView): Boolean {
-    return getOrResolveActiveHost() === host
+  internal fun refreshActiveConsumers() {
+    var affectedHosts: LinkedHashSet<LiquidBackdropHostView>? = null
+    forEachConsumer(ACTIVE_BACKDROP_ID) { consumer ->
+      val previous = consumer.currentBackdropHost
+      val next = resolveActiveHostFor(consumer)
+      if (previous !== next) {
+        consumer.onBackdropHostChanged(next)
+        if (previous != null && previous.isAttachedToWindow) {
+          if (affectedHosts == null) affectedHosts = LinkedHashSet(2)
+          affectedHosts!!.add(previous)
+        }
+        if (next != null && next.isAttachedToWindow) {
+          if (affectedHosts == null) affectedHosts = LinkedHashSet(2)
+          affectedHosts!!.add(next)
+        }
+      }
+    }
+    affectedHosts?.forEach { it.onConsumerCountChanged() }
   }
 
   fun registerHost(id: String, host: LiquidBackdropHostView) {
@@ -94,19 +122,28 @@ internal object LiquidBackdropRegistry {
     hostStack.removeAll { it.get() == null || it.get() === host }
     if (id != ACTIVE_BACKDROP_ID) {
       hostStack.add(WeakReference(host))
+      forEachConsumer(id) { consumer ->
+        val resolved = if (isAncestorOf(host, consumer.consumerView)) null else host
+        if (consumer.currentBackdropHost !== resolved) {
+          consumer.onBackdropHostChanged(resolved)
+        }
+      }
     }
-    cachedActiveAtMs = 0L
-    forEachConsumer(id) { it.onBackdropHostChanged(host) }
     refreshActiveConsumers()
   }
 
   fun unregisterHost(id: String, host: LiquidBackdropHostView) {
     if (hosts[id]?.get() === host) {
       hosts.remove(id)
-      forEachConsumer(id) { it.onBackdropHostChanged(null) }
+      if (id != ACTIVE_BACKDROP_ID) {
+        forEachConsumer(id) { consumer ->
+          if (consumer.currentBackdropHost === host) {
+            consumer.onBackdropHostChanged(null)
+          }
+        }
+      }
     }
     hostStack.removeAll { it.get() == null || it.get() === host }
-    cachedActiveAtMs = 0L
     refreshActiveConsumers()
   }
 
@@ -114,19 +151,21 @@ internal object LiquidBackdropRegistry {
     val list = consumers.getOrPut(id) { ArrayList(4) }
     list.removeAll { it.get() == null || it.get() === consumer }
     list.add(WeakReference(consumer))
-    val host = if (id == ACTIVE_BACKDROP_ID) pruneAndResolveActiveHost() else hosts[id]?.get()
+    val host = resolveHostForConsumer(id, consumer)
     consumer.onBackdropHostChanged(host)
     host?.onConsumerCountChanged()
   }
 
   fun unregisterConsumer(id: String, consumer: LiquidBackdropConsumer) {
+    val previousHost = consumer.currentBackdropHost
     val list = consumers[id] ?: return
     list.removeAll { it.get() == null || it.get() === consumer }
     if (list.isEmpty()) {
       consumers.remove(id)
     }
-    val host = if (id == ACTIVE_BACKDROP_ID) pruneAndResolveActiveHost() else hosts[id]?.get()
-    host?.onConsumerCountChanged()
+    if (previousHost != null && previousHost.isAttachedToWindow) {
+      previousHost.onConsumerCountChanged()
+    }
   }
 
   fun hasConsumers(id: String): Boolean {
@@ -139,14 +178,34 @@ internal object LiquidBackdropRegistry {
     return true
   }
 
-  fun hasConsumersForHost(id: String, host: LiquidBackdropHostView): Boolean {
-    if (hasConsumers(id)) return true
-    return hasConsumers(ACTIVE_BACKDROP_ID) && isActiveHost(host)
+  private inline fun forEachBoundConsumer(
+    id: String,
+    host: LiquidBackdropHostView,
+    block: (LiquidBackdropConsumer) -> Unit,
+  ) {
+    forEachConsumer(id) { consumer ->
+      if (consumer.currentBackdropHost === host) {
+        block(consumer)
+      }
+    }
+    if (id != ACTIVE_BACKDROP_ID) {
+      forEachConsumer(ACTIVE_BACKDROP_ID) { consumer ->
+        if (consumer.currentBackdropHost === host) {
+          block(consumer)
+        }
+      }
+    }
   }
 
-  fun hasVisibleConsumers(id: String): Boolean {
+  fun hasConsumersForHost(id: String, host: LiquidBackdropHostView): Boolean {
+    var found = false
+    forEachBoundConsumer(id, host) { found = true }
+    return found
+  }
+
+  fun hasVisibleConsumersForHost(id: String, host: LiquidBackdropHostView): Boolean {
     var visible = false
-    forEachConsumer(id) { consumer ->
+    forEachBoundConsumer(id, host) { consumer ->
       if (!visible && consumer.isConsumerVisibleOnScreen()) {
         visible = true
       }
@@ -154,38 +213,12 @@ internal object LiquidBackdropRegistry {
     return visible
   }
 
-  fun hasVisibleConsumersForHost(id: String, host: LiquidBackdropHostView): Boolean {
-    if (hasVisibleConsumers(id)) return true
-    return hasVisibleConsumers(ACTIVE_BACKDROP_ID) && isActiveHost(host)
-  }
-
-  fun notifyVisibleConsumers(id: String) {
-    forEachConsumer(id) { consumer ->
+  fun notifyVisibleConsumersForHost(id: String, host: LiquidBackdropHostView) {
+    forEachBoundConsumer(id, host) { consumer ->
       if (consumer.isConsumerVisibleOnScreen()) {
         consumer.onBackdropContentDirty()
       }
     }
-  }
-
-  fun notifyVisibleConsumersForHost(id: String, host: LiquidBackdropHostView) {
-    notifyVisibleConsumers(id)
-    if (hasConsumers(ACTIVE_BACKDROP_ID) && isActiveHost(host)) {
-      notifyVisibleConsumers(ACTIVE_BACKDROP_ID)
-    }
-  }
-
-  fun hasIntersectingConsumers(id: String, dirtyRectInWindow: Rect, scratch: Rect): Boolean {
-    var hit = false
-    forEachConsumer(id) { consumer ->
-      if (
-        !hit &&
-        consumer.getConsumerSampleBoundsInWindow(scratch) &&
-        Rect.intersects(scratch, dirtyRectInWindow)
-      ) {
-        hit = true
-      }
-    }
-    return hit
   }
 
   fun hasIntersectingConsumersForHost(
@@ -194,41 +227,36 @@ internal object LiquidBackdropRegistry {
     dirtyRectInScreen: Rect,
     scratch: Rect,
   ): Boolean {
-    if (hasIntersectingConsumers(id, dirtyRectInScreen, scratch)) return true
-    return (
-      hasConsumers(ACTIVE_BACKDROP_ID) &&
-      isActiveHost(host) &&
-      hasIntersectingConsumers(ACTIVE_BACKDROP_ID, dirtyRectInScreen, scratch)
-    )
-  }
-
-  /**
-   * Notifies only visible consumers whose blur/sampling bounds intersect [dirtyRectInWindow].
-   * Returns `true` if at least one visible consumer was affected.
-   */
-  fun notifyIntersectingConsumers(id: String, dirtyRectInWindow: Rect, scratch: Rect): Boolean {
     var hit = false
-    forEachConsumer(id) { consumer ->
+    forEachBoundConsumer(id, host) { consumer ->
       if (
+        !hit &&
         consumer.getConsumerSampleBoundsInWindow(scratch) &&
-        Rect.intersects(scratch, dirtyRectInWindow)
+        Rect.intersects(scratch, dirtyRectInScreen)
       ) {
-        consumer.onBackdropContentDirty()
         hit = true
       }
     }
     return hit
   }
 
+  /**
+   * Notifies only visible consumers bound to [host] whose blur/sampling bounds intersect
+   * [dirtyRectInScreen]. Returns `true` if at least one visible consumer was affected.
+   */
   fun notifyIntersectingConsumersForHost(
     id: String,
     host: LiquidBackdropHostView,
     dirtyRectInScreen: Rect,
     scratch: Rect,
   ): Boolean {
-    var hit = notifyIntersectingConsumers(id, dirtyRectInScreen, scratch)
-    if (hasConsumers(ACTIVE_BACKDROP_ID) && isActiveHost(host)) {
-      if (notifyIntersectingConsumers(ACTIVE_BACKDROP_ID, dirtyRectInScreen, scratch)) {
+    var hit = false
+    forEachBoundConsumer(id, host) { consumer ->
+      if (
+        consumer.getConsumerSampleBoundsInWindow(scratch) &&
+        Rect.intersects(scratch, dirtyRectInScreen)
+      ) {
+        consumer.onBackdropContentDirty()
         hit = true
       }
     }
@@ -255,49 +283,54 @@ internal object LiquidBackdropRegistry {
     out: FloatArray,
     myLoc: IntArray,
     hostLoc: IntArray,
+    hostAncestors: ArrayList<View> = ArrayList(12),
   ) {
-    val hostAncestors = ArrayList<View>(12)
-    var cur: View? = host
-    while (cur != null) {
-      hostAncestors.add(cur)
-      cur = cur.parent as? View
-    }
-
-    var common: View? = null
-    var cx = 0f
-    var cy = 0f
-    cur = consumer
-    while (cur != null) {
-      if (hostAncestors.contains(cur)) {
-        common = cur
-        break
+    hostAncestors.clear()
+    try {
+      var cur: View? = host
+      while (cur != null) {
+        hostAncestors.add(cur)
+        cur = cur.parent as? View
       }
-      val parent = cur.parent as? View
-      cx += cur.x - (parent?.scrollX ?: 0)
-      cy += cur.y - (parent?.scrollY ?: 0)
-      cur = parent
-    }
 
-    if (common != null) {
-      var hx = 0f
-      var hy = 0f
-      cur = host
-      while (cur != null && cur !== common) {
+      var common: View? = null
+      var cx = 0f
+      var cy = 0f
+      cur = consumer
+      while (cur != null) {
+        if (hostAncestors.contains(cur)) {
+          common = cur
+          break
+        }
         val parent = cur.parent as? View
-        hx += cur.x - (parent?.scrollX ?: 0)
-        hy += cur.y - (parent?.scrollY ?: 0)
+        cx += cur.x - (parent?.scrollX ?: 0)
+        cy += cur.y - (parent?.scrollY ?: 0)
         cur = parent
       }
-      out[0] = cx - hx
-      out[1] = cy - hy
-      return
-    }
 
-    // Cross-window Portal/Modal/OverKeyboardView overlays share no ancestor; use screen coordinates.
-    consumer.getLocationOnScreen(myLoc)
-    host.getLocationOnScreen(hostLoc)
-    out[0] = (myLoc[0] - hostLoc[0]).toFloat()
-    out[1] = (myLoc[1] - hostLoc[1]).toFloat()
+      if (common != null) {
+        var hx = 0f
+        var hy = 0f
+        cur = host
+        while (cur != null && cur !== common) {
+          val parent = cur.parent as? View
+          hx += cur.x - (parent?.scrollX ?: 0)
+          hy += cur.y - (parent?.scrollY ?: 0)
+          cur = parent
+        }
+        out[0] = cx - hx
+        out[1] = cy - hy
+        return
+      }
+
+      // Cross-window Portal/Modal/OverKeyboardView overlays share no ancestor; use screen coordinates.
+      consumer.getLocationOnScreen(myLoc)
+      host.getLocationOnScreen(hostLoc)
+      out[0] = (myLoc[0] - hostLoc[0]).toFloat()
+      out[1] = (myLoc[1] - hostLoc[1]).toFloat()
+    } finally {
+      hostAncestors.clear()
+    }
   }
 
   private inline fun forEachConsumer(id: String, block: (LiquidBackdropConsumer) -> Unit) {
@@ -379,13 +412,17 @@ class LiquidBackdropHostView(
   internal var backdropGeneration: Long = 0L
     private set
 
+  /**
+   * Preserves [View.getGlobalVisibleRect] (which already applies ancestor scale/translation
+   * transforms and clip bounds in window-root coordinates) and offsets by `rootView`'s screen
+   * origin rather than overwriting with unscaled layout dimensions.
+   */
   private fun computeTargetScreenRect(target: View, out: Rect): Boolean {
     if (!target.getGlobalVisibleRect(out) || out.isEmpty) return false
-    target.getLocationOnScreen(targetLoc)
-    val w = target.width
-    val h = target.height
-    if (w > 0 && h > 0) {
-      out.set(targetLoc[0], targetLoc[1], targetLoc[0] + w, targetLoc[1] + h)
+    val root = target.rootView
+    if (root != null) {
+      root.getLocationOnScreen(targetLoc)
+      out.offset(targetLoc[0], targetLoc[1])
     }
     return true
   }
@@ -477,8 +514,8 @@ class LiquidBackdropHostView(
       if (field == value) return
       val oldId = registeredId
       if (oldId != null) {
-        LiquidBackdropRegistry.unregisterHost(oldId, this)
         registeredId = null
+        LiquidBackdropRegistry.unregisterHost(oldId, this)
       }
       field = value
       if (isAttachedToWindow && !value.isNullOrEmpty()) {
@@ -517,9 +554,8 @@ class LiquidBackdropHostView(
 
   internal fun onConsumerCountChanged() {
     updateScrollObserver()
-    val id = registeredId
+    val id = registeredId ?: return
     if (
-      id != null &&
       !LiquidBackdropRegistry.hasConsumersForHost(id, this) &&
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     ) {

@@ -32,6 +32,7 @@ export type Interpolations = {
   'backup.details.sourceValue': 'platform' | 'version';
   'browser.returnToSite': 'site';
   'chat.agentTool.chatWithAgent': 'name';
+  'chat.application.selectable': 'value';
   'chat.attachments.dropFailed': 'count';
   'chat.attachments.importFailed': 'count';
   'chat.branch.length': 'length';
@@ -41,6 +42,9 @@ export type Interpolations = {
   'chat.builtinTool.file.editExcerpt': 'filename' | 'line';
   'chat.builtinTool.file.recognizing': 'completed' | 'total';
   'chat.compaction.compacted': 'count';
+  'chat.connection.header': 'index';
+  'chat.connection.model': 'model';
+  'chat.connection.removeHeader': 'index';
   'chat.contextUsage.accessibilityLabel': 'percent';
   'chat.contextUsage.capacityShort': 'value';
   'chat.contextUsage.summary': 'capacity' | 'percent';
@@ -91,7 +95,12 @@ export type Interpolations = {
   'chat.sources.count': 'count';
   'chat.subagent.progress': 'completed' | 'count';
   'chat.subscription.switchNotice': 'plan';
+  'chat.tool.approval.mcpCall': 'server' | 'tool';
+  'chat.tool.approval.mcpDisable': 'server';
+  'chat.tool.approval.mcpEnable': 'server';
+  'chat.tool.approval.mcpRemove': 'server';
   'chat.tool.approval.pendingCount': 'count';
+  'chat.tool.approval.sessionInstall': 'manager';
   'chat.toolActivity.editFile': 'target';
   'chat.toolActivity.readFile': 'target';
   'chat.toolActivity.searchWeb': 'target';
@@ -159,6 +168,9 @@ export type Interpolations = {
   'library.selection.moveResult': 'failed' | 'moved' | 'unchanged';
   'library.selection.moveResultUnavailable': 'failed' | 'moved' | 'unchanged';
   'library.transcription.saved': 'name';
+  'library.upload.partialFailed': 'failed' | 'uploaded';
+  'library.upload.progress': 'completed' | 'total';
+  'marketplace.skills.sourcePicker': 'name';
   'mcp.apps.toolApproval': 'name';
   'mcp.interaction.title': 'name';
   'mcp.prompts.argumentTitle': 'name';
@@ -177,6 +189,7 @@ export type Interpolations = {
   'miniApps.runner.fixErrorPrompt': 'appId' | 'error' | 'name';
   'modelPicker.multiSelect.title': 'max' | 'selected';
   'navigation.deviceSwitcher': 'name';
+  'notificationCenter.unreadLabel': 'total';
   'onboarding.model.savedFallback': 'reason';
   'onboarding.step': 'current';
   'painting.board.deleteMessage': 'count';
@@ -208,6 +221,9 @@ export type Interpolations = {
   'plugins.connectSuccess': 'name';
   'plugins.connectTitle': 'name';
   'plugins.disconnectTitle': 'name';
+  'plugins.runtime.confirm': 'size' | 'tools';
+  'plugins.runtime.downloading': 'received' | 'total';
+  'recovery.diagnostics.uploaded': 'reportId';
   'remoteAgent.connected': 'name';
   'remoteAgent.downloading': 'progress';
   'remoteAgent.form.action.allowAlwaysHost': 'host';
@@ -216,6 +232,7 @@ export type Interpolations = {
   'remoteAgent.form.requiredLabel': 'label';
   'remoteAgent.interaction': 'name';
   'remoteAgent.missingAttachments': 'names';
+  'remoteAgent.sessionOption.confirmTitle': 'name';
   'remoteAgent.undelivered.summary': 'reason';
   'remoteAgent.uploadProgress': 'percent';
   'remoteTasks.schedule.cron': 'expression';

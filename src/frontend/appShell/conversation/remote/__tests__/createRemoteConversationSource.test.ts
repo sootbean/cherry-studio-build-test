@@ -1747,3 +1747,237 @@ test('allows attachment staging and start for agents returning model: null, whil
   draft.dispose();
   test.source.dispose();
 });
+
+it('keeps controls and followups references stable across streaming updates with equal values', async () => {
+  const test = fixture();
+  const handle = await test.source.openSession(
+    { source: { kind: 'desktop', connectionId: 'pc' }, sessionId: 's' },
+    signal(),
+  );
+  const stop = handle.activate();
+
+  const makeControls = (modelId: string) => ({
+    model: { providerId: 'openai', modelId, name: modelId },
+    modelOverride: false,
+    localState: 'connected' as const,
+  });
+  const makeFollowups = (count: number) => ({
+    revision: `rev-${count}`,
+    count,
+    paused: false,
+    persistence: 'durable' as const,
+    canPause: true,
+    canSteer: true,
+  });
+
+  test.publish({
+    ...test.snapshot,
+    session: { ...session, controls: makeControls('gpt-5'), followups: makeFollowups(1) },
+  });
+  const first = handle.state.getSnapshot();
+
+  // Streaming delta emits fresh object wrappers with equal controls & followups payloads.
+  test.publish({
+    ...test.snapshot,
+    session: { ...session, controls: makeControls('gpt-5'), followups: makeFollowups(1) },
+    messages: [message('m1')],
+  });
+  const second = handle.state.getSnapshot();
+  expect(second.controls).toBe(first.controls);
+  expect(second.followups).toBe(first.followups);
+
+  // Genuine value change produces new references.
+  test.publish({
+    ...test.snapshot,
+    session: { ...session, controls: makeControls('gpt-5.4'), followups: makeFollowups(2) },
+    messages: [message('m1')],
+  });
+  const third = handle.state.getSnapshot();
+  expect(third.controls).not.toBe(first.controls);
+  expect(third.controls?.model?.modelId).toBe('gpt-5.4');
+  expect(third.followups).not.toBe(first.followups);
+  expect(third.followups?.count).toBe(2);
+
+  stop();
+  handle.dispose();
+  test.source.dispose();
+});
+
+test('preserves awaiting-input status across listSessions and forwards remoteEffort only on direct draft starts', async () => {
+  const test = fixture();
+  test.remote.listAttention = jest.fn(async () => ({
+    items: [
+      {
+        kind: 'interaction' as const,
+        sessionId: 's-question',
+        agentId: 'a1',
+        sessionTitle: 'Needs answer',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+        requestedAt: '2026-12-30T00:00:00.000Z',
+        interaction: {
+          id: 'i1',
+          revision: '1',
+          executionId: 'e1',
+          toolCallId: 'tc1',
+          status: 'pending' as const,
+          summary: 'Answer question',
+          kind: 'question' as const,
+          inputDigest: '0'.repeat(64),
+        },
+      },
+    ],
+    catalogEpoch: 'e1',
+    catalogRevision: '1',
+    attentionRevision: '1',
+  }));
+  const sourceWithAttention = createRemoteConversationSource('pc', test.remote);
+  const preview = sourceWithAttention.catalog.previewSession!({
+    source: { kind: 'desktop', connectionId: 'pc' },
+    sessionId: 's-question',
+  });
+  await sourceWithAttention.catalog.listAttention!({}, undefined, signal());
+  expect(preview.status?.getSnapshot()).toBe('awaiting-input');
+
+  jest.mocked(test.remote.listSessions).mockResolvedValueOnce({
+    items: [{ ...session, id: 's-question', pendingInteractionCount: 1 }],
+  });
+  await sourceWithAttention.catalog.listSessions({}, undefined, signal());
+  expect(preview.status?.getSnapshot()).toBe('awaiting-input');
+
+  jest.mocked(test.remote.listSessions).mockResolvedValueOnce({
+    items: [{ ...session, id: 's-question', pendingInteractionCount: 0 }],
+  });
+  await sourceWithAttention.catalog.listSessions({}, undefined, signal());
+  expect(preview.status?.getSnapshot()).toBeUndefined();
+  sourceWithAttention.dispose();
+
+  // Direct draft start forwards remoteEffort, while undelivered resend never leaks draft effort.
+  const {
+    items: [agent],
+  } = await test.source.catalog.listAgents(undefined, signal());
+  const {
+    items: [workspace],
+  } = await test.source.catalog.listWorkspaces!(agent.ref, undefined, signal());
+  const draft = await test.source.catalog.prepareDraft(
+    { agent: agent.ref, workspace: workspace.ref, draftId: 'd-effort' as DraftId },
+    signal(),
+  );
+  await draft.state.getSnapshot().start.execute({
+    parts: [{ type: 'text', text: 'Run high effort' }],
+    remoteEffort: { controlId: 'thought-level', value: 'high', modelId: 'gpt-5' },
+  });
+  expect(test.remote.start).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      effort: { controlId: 'thought-level', value: 'high', modelId: 'gpt-5' },
+    }),
+  );
+
+  draft.dispose();
+  test.source.dispose();
+});
+
+it('ignores draft and session discard, release, and upload cancel callbacks after retirement without crossing the remote boundary', async () => {
+  const test = fixture();
+  test.remote.cancelUpload = jest.fn();
+  test.remote.stageAttachments = jest.fn();
+  const rejectedStart = {
+    id: 'start-failed',
+    draftId: 'draft-failed',
+    agentId: 'a',
+    workspaceId: 'w',
+    text: 'failed start',
+    status: 'rejected' as const,
+    error: 'CONNECTION_LOST',
+  };
+  const createdStart = {
+    id: 'start-created',
+    draftId: 'draft-created',
+    agentId: 'a',
+    workspaceId: 'w',
+    text: 'created start',
+    status: 'applied' as const,
+    sessionId: 'created-session',
+  };
+  const rejectedSend = {
+    id: 'send-failed',
+    kind: 'send' as const,
+    sessionId: 's',
+    text: 'failed send',
+    status: 'rejected' as const,
+    error: 'CONNECTION_LOST',
+  };
+  test.remote.getStarts = () => [rejectedStart, createdStart];
+  test.remote.getCommands = () => [rejectedSend];
+  test.setState({
+    status: 'ready',
+    preupload: true,
+    upload: { id: 'upload-draft', draftId: 'draft-failed', sent: 1, total: 2 },
+  });
+
+  const agent = (await test.source.catalog.listAgents(undefined, signal())).items[0].ref;
+  const workspace = (await test.source.catalog.listWorkspaces!(agent, undefined, signal())).items[0]
+    .ref;
+  const failedDraft = await test.source.catalog.prepareDraft(
+    { agent, workspace, draftId: 'draft-failed' as DraftId },
+    signal(),
+  );
+  const createdDraft = await test.source.catalog.prepareDraft(
+    { agent, workspace, draftId: 'draft-created' as DraftId },
+    signal(),
+  );
+  const handle = await test.source.openSession(address, signal());
+  const stop = handle.activate();
+  test.publish();
+
+  const draftUpload = failedDraft.state.getSnapshot().upload!;
+  const draftUndelivered = failedDraft.state.getSnapshot().undelivered!;
+  const created = createdDraft.state.getSnapshot().created!;
+  test.setState({
+    status: 'ready',
+    preupload: true,
+    upload: { id: 'upload-session', sessionId: 's', sent: 1, total: 2 },
+  });
+  const sessionUpload = handle.state.getSnapshot().upload!;
+  const sessionUndelivered = handle.state.getSnapshot().undelivered!;
+  const sessionPreparation = handle.state.getSnapshot().attachmentPreparation!;
+
+  // Offline sources remain active locally and can still discard undelivered entries.
+  test.setState({ status: 'offline' });
+  draftUndelivered.discard();
+  expect(test.remote.discard).toHaveBeenCalledWith('start-failed');
+  jest.mocked(test.remote.discard).mockClear();
+
+  // Retiring the source turns cleanup/dismiss callbacks into safe no-ops without crossing remote.
+  test.setState({ status: 'retired', reason: 'needs-repair' });
+  expect(() => draftUndelivered.discard()).not.toThrow();
+  expect(() => sessionUndelivered.discard()).not.toThrow();
+  expect(() => created.release()).not.toThrow();
+  expect(() => draftUpload.cancel()).not.toThrow();
+  expect(() => sessionUpload.cancel()).not.toThrow();
+  expect(test.remote.discard).not.toHaveBeenCalled();
+  expect(test.remote.release).not.toHaveBeenCalled();
+  expect(test.remote.cancelUpload).not.toHaveBeenCalled();
+
+  const file = {
+    fileEntryId: FileEntryIdSchema.parse('12345678-1234-4234-8234-123456789abc'),
+    name: 'image.png',
+    mediaType: 'image/png',
+  };
+  expect(() => sessionPreparation.stage([file])).toThrow('retired');
+  expect(test.remote.stageAttachments).not.toHaveBeenCalled();
+
+  // Disposal also keeps every retained callback safe after teardown.
+  stop();
+  handle.dispose();
+  failedDraft.dispose();
+  createdDraft.dispose();
+  test.source.dispose();
+  expect(() => draftUndelivered.discard()).not.toThrow();
+  expect(() => sessionUndelivered.discard()).not.toThrow();
+  expect(() => created.release()).not.toThrow();
+  expect(() => draftUpload.cancel()).not.toThrow();
+  expect(() => sessionUpload.cancel()).not.toThrow();
+  expect(test.remote.discard).not.toHaveBeenCalled();
+  expect(test.remote.release).not.toHaveBeenCalled();
+  expect(test.remote.cancelUpload).not.toHaveBeenCalled();
+});

@@ -76,6 +76,42 @@ const answeredQuestion = {
 } as const;
 
 describe('MessageParts', () => {
+  test('shows the live viewport while running and a process receipt with the settled answer', () => {
+    const opening = {
+      type: 'dynamic-tool',
+      toolCallId: 'open',
+      input: {},
+      toolName: 'browser_open',
+      state: 'input-available',
+    } as const;
+    const receipt = { ...opening, state: 'output-available', output: { status: 'page' } } as const;
+    const renderer = render(
+      <MessageParts
+        activity={<Text testID="viewport">Website</Text>}
+        message={{
+          ...makeMessage('pending'),
+          data: { parts: [opening] },
+        }}
+      />,
+    );
+    expect(renderer.root.findByProps({ testID: 'viewport' })).toBeDefined();
+    expect(renderer.root.findAllByType('Pending')).toHaveLength(0);
+    expect(renderer.root.findAllByType('ProcessGroupPart')).toHaveLength(0);
+    expect(renderer.root.findAllByType('MessagePartRenderer')).toHaveLength(0);
+
+    const answer = { type: 'text', text: 'Done' } as const;
+    act(() =>
+      renderer.update(
+        <MessageParts
+          message={{ ...makeMessage('success'), data: { parts: [receipt, answer] } }}
+        />,
+      ),
+    );
+    expect(renderer.root.findAllByProps({ testID: 'viewport' })).toHaveLength(0);
+    expect(renderer.root.findByType('ProcessGroupPart').props.items[0].part).toEqual(receipt);
+    expect(renderer.root.findByType('MessagePartRenderer').props.part).toEqual(answer);
+  });
+
   test('shows waiting for an empty pending assistant message', () => {
     const renderer = render(
       <MessageParts message={{ ...makeMessage('pending'), data: { parts: [] } }} />,

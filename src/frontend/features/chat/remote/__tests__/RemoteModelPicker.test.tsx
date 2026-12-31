@@ -2,8 +2,9 @@ import { BottomSheet, Button, Composer } from '@cherrystudio/ui/components';
 import { type ComponentProps, type ReactNode, useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { AgentRef } from '@/frontend/appShell/conversation';
-import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
+import { type AgentRef, ConversationReadError } from '@/frontend/appShell/conversation';
+import { RemoteModelPicker } from '@/frontend/appShell/conversation/remote';
+import { useRemoteModels } from '@/frontend/appShell/conversation/remote/useRemoteModelCatalog';
 import {
   ComposerModelPillButton,
   ComposerSurface,
@@ -17,10 +18,10 @@ import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposer } from '../RemoteComposer';
-import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 
 const mockText = createComposerValue('');
+const mockToastShow = jest.fn();
 let mockAttachments: ReturnType<typeof useComposerAttachments> = [];
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerSurface: jest.fn(({ children }: { children: ReactNode }) => children),
@@ -33,17 +34,39 @@ jest.mock('@/frontend/components/Composer', () => ({
   },
   useComposerActions: () => ({}),
   useComposerEvents: jest.fn(),
+  useComposerIsSubmitting: () => false,
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
 jest.mock('../../components/ChatInput/ChatInputSurface', () => ({
   ChatInputAccessories: () => null,
-  ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
+  ChatInputSurface: ({
+    secondaryAction,
+    trailingAction,
+  }: {
+    secondaryAction: ReactNode;
+    trailingAction?: ReactNode;
+  }) => (
+    <>
+      {secondaryAction}
+      {trailingAction}
+    </>
+  ),
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
+jest.mock('../RemoteInputQueue', () => ({ RemoteInputQueue: () => null }));
+jest.mock('@/frontend/appShell/navigation', () => ({
+  useFocusedBackPress: () => undefined,
+}));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
 jest.mock('@/frontend/data/hooks', () => ({ useAutoLoadNextPage: () => undefined }));
-jest.mock('@/frontend/appShell/conversation/remote', () => ({
+jest.mock('@/frontend/appShell/conversation/remote/useRemoteModelCatalog', () => ({
   useRemoteModels: jest.fn(),
+}));
+jest.mock('@/frontend/appShell/conversation/remote', () => ({
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteControls'),
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteControlsPresentation'),
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteModelDisplay'),
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/RemoteModelPicker'),
   useRemoteDraftAttachmentRecovery: () => undefined,
   useRemoteDraftPromotion: () => undefined,
 }));
@@ -67,8 +90,36 @@ jest.mock('@cherrystudio/ui/components', () => ({
     .useSearchablePickerSheet,
 
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+  EffortPicker: Object.assign(
+    ({
+      children,
+      enabled,
+      onChange,
+      options,
+      value,
+    }: {
+      children: ReactNode;
+      enabled?: boolean;
+      onChange: (value: string) => void;
+      options: readonly { label: string; value: string }[];
+      value: string;
+    }) => {
+      const React = jest.requireActual('react');
+      return React.createElement(
+        'EffortPickerMock',
+        { enabled, onChange, options, value },
+        children,
+      );
+    },
+    {
+      Trigger: ({ testID }: { testID?: string }) => {
+        const React = jest.requireActual('react');
+        return React.createElement('EffortTriggerMock', { testID });
+      },
+    },
+  ),
   Composer: { ExpansionMeasure: ({ children }: { children: ReactNode }) => children },
-  useToast: () => ({ toast: { show: jest.fn() } }),
+  useToast: () => ({ toast: { show: mockToastShow } }),
   BottomSheet: ({
     open,
     children,
@@ -85,10 +136,22 @@ jest.mock('@cherrystudio/ui/components', () => ({
       </>
     ) : null,
   Button: Object.assign(
-    ({ onPress, children }: { onPress(): void; children: ReactNode }) => {
+    ({
+      disabled,
+      onPress,
+      children,
+    }: {
+      disabled?: boolean;
+      onPress(): void;
+      children: ReactNode;
+    }) => {
       const { Text } = jest.requireActual('react-native');
       return (
-        <Text accessibilityRole="button" onPress={onPress}>
+        <Text
+          accessibilityRole="button"
+          accessibilityState={{ disabled }}
+          onPress={disabled ? undefined : onPress}
+        >
           {children}
         </Text>
       );
@@ -137,28 +200,90 @@ beforeEach(() => {
 });
 afterEach(() => act(() => screen.unmount()));
 
-test('uses desktop identity across providers and overlapping pages, and applies a single choice immediately', () => {
-  render({ selected: second });
+test('uses desktop identity across providers and overlapping pages without a synthetic follow-default row', () => {
+  render({ defaultModelIdentity: first, selected: second });
   const { listItems, selectedModelId, onPressRow, onEndReached } = list();
   const choices = listItems.filter((item) => item.type === 'model');
-  expect(choices.map((item) => item.name)).toEqual([
-    'remoteAgent.followAgentModel',
-    'Chat',
-    'Chat',
-  ]);
+  expect(choices.map((item) => item.name)).toEqual(['Chat', 'Chat']);
   expect(listItems.filter((item) => item.type === 'groupHeader').map((item) => item.title)).toEqual(
     ['First', 'Second'],
   );
-  expect(selectedModelId).toBe(choices[2].key);
-  act(() => onPressRow(choices[2].key));
+  expect(selectedModelId).toBe(choices[1].key);
+  act(() => onPressRow(choices[1].key));
   expect(select).toHaveBeenLastCalledWith(second);
   act(() => onPressRow(choices[0].key));
-  expect(select).toHaveBeenLastCalledWith(undefined);
+  expect(select).toHaveBeenLastCalledWith(first);
   act(() => onEndReached?.());
   expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
   act(() => screen.root.findByType(SearchRow).props.onChangeText('Second'));
   expect(useRemoteModels).toHaveBeenLastCalledWith(agent, 'Second', true);
-  expect(list().listItems.some((item) => item.key === choices[0].key)).toBe(false);
+
+  // Without an explicit session override, the picker highlights the agent default model directly.
+  act(() => {
+    screen.update(
+      <RemoteModelPicker
+        agent={agent}
+        defaultModelIdentity={first}
+        onClose={jest.fn()}
+        onSelect={select}
+        open
+      />,
+    );
+  });
+  expect(list().selectedModelId).toBe(choices[0].key);
+});
+
+test('passes agentAvatarUri and alias icon hints to local-agent native models and rail headers only', () => {
+  const nativeDefault = {
+    providerId: 'local-agent:claude',
+    providerName: 'Claude Code',
+    modelId: 'default',
+    name: 'Default',
+  };
+  const nativeSonnet = {
+    providerId: 'local-agent:claude',
+    providerName: 'Claude Code',
+    modelId: 'sonnet',
+    name: 'Claude Sonnet',
+  };
+  const gatewayModel = {
+    providerId: 'openai',
+    providerName: 'OpenAI',
+    modelId: 'gpt-5.4',
+    name: 'GPT-5.4',
+  };
+  jest.mocked(useRemoteModels).mockReturnValue({
+    data: { pages: [{ items: [nativeDefault, nativeSonnet, gatewayModel] }] },
+    isSuccess: true,
+    isEnabled: true,
+    hasNextPage: false,
+    fetchNextPage,
+  } as unknown as ReturnType<typeof useRemoteModels>);
+
+  render({ agentAvatarUri: 'file:///cache/claude.webp' });
+  const { listItems } = list();
+  const headers = listItems.filter((item) => item.type === 'groupHeader');
+  expect(headers[0].provider.avatarUri).toBe('file:///cache/claude.webp');
+  expect(headers[1].provider.avatarUri).toBeUndefined();
+
+  const models = listItems.filter((item) => item.type === 'model');
+  expect(models[0].avatar).toEqual(
+    expect.objectContaining({
+      builtinOnly: true,
+      fallbackAvatarUri: 'file:///cache/claude.webp',
+    }),
+  );
+  expect(models[1].avatar).toEqual(
+    expect.objectContaining({
+      builtinOnly: true,
+      iconModelId: 'claude',
+      fallbackAvatarUri: 'file:///cache/claude.webp',
+    }),
+  );
+  expect(models[2].avatar).toEqual({
+    model: gatewayModel,
+    builtinOnly: true,
+  });
 });
 
 test('recovery keeps selection provisional until Resend and drops it on close', () => {
@@ -175,16 +300,19 @@ test('recovery keeps selection provisional until Resend and drops it on close', 
   act(() => {
     screen = create(view(true));
   });
+  expect(screen.root.findByType(Button).props.disabled).toBe(true);
   const key = list().listItems.find(
     (item) => item.type === 'model' && item.avatar?.model.providerId === 'b',
   )!.key;
   act(() => list().onPressRow(key));
+  expect(screen.root.findByType(Button).props.disabled).toBe(false);
   expect(select).not.toHaveBeenCalled();
   act(() => screen.root.findByType(BottomSheet).props.onClose());
   expect(useRemoteModels).toHaveBeenLastCalledWith(agent, '', false);
   expect(select).not.toHaveBeenCalled();
   act(() => screen.update(view(true)));
-  expect(list().selectedModelId).not.toBe(key);
+  expect(list().selectedModelId).toBeNull();
+  expect(screen.root.findByType(Button).props.disabled).toBe(true);
   act(() => list().onPressRow(key));
   act(() => screen.root.findByType(Button).props.onPress());
   expect(select).toHaveBeenCalledWith(second);
@@ -639,4 +767,389 @@ test('RemoteComposer allows sending while an execution is cancellable when deskt
   await act(async () => busySurfaceProps.onStop());
   expect(cancelAction.execute).toHaveBeenCalledTimes(2);
   expect(busySend.execute).not.toHaveBeenCalled();
+});
+
+test('RemoteModelPicker forwards providerIconHint and supported capability badges', () => {
+  const gatewayModel = {
+    providerId: 'custom-provider',
+    providerName: 'OpenAI',
+    modelId: 'gpt-5.4',
+    name: 'GPT-5.4',
+    source: 'cherry' as const,
+    capabilities: ['image-recognition', 'reasoning'] as const,
+    providerIconHint: 'openai',
+  };
+  jest.mocked(useRemoteModels).mockReturnValue({
+    data: { pages: [{ items: [gatewayModel] }] },
+    isSuccess: true,
+    isEnabled: true,
+    hasNextPage: false,
+    fetchNextPage,
+  } as unknown as ReturnType<typeof useRemoteModels>);
+
+  render();
+  const { listItems } = list();
+  const header = listItems.find((item) => item.type === 'groupHeader')!;
+  expect(header.provider.presetProviderId).toBe('openai');
+  expect(header.provider.logoKey).toBe('openai');
+  const row = listItems.find((item) => item.type === 'model')!;
+  expect(row.badges).toEqual(['vision']);
+});
+
+test('RemoteComposer supports existing-session model switching and effort control when desktop advertises controls', async () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  const setSessionModel = {
+    availability: { state: 'enabled' as const },
+    execute: jest.fn().mockResolvedValue({ state: 'applied' }),
+  };
+  const setSessionEffort = {
+    availability: { state: 'enabled' as const },
+    execute: jest.fn().mockResolvedValue({ state: 'applied' }),
+  };
+
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        controls={{
+          modelSelection: 'selectable',
+          model: { providerId: 'a', modelId: 'chat', name: 'Chat' },
+          effort: {
+            controlId: 'thought-level',
+            modelId: 'chat',
+            currentValue: 'medium',
+            application: 'session',
+            options: [
+              { value: 'low', name: 'Low' },
+              { value: 'medium', name: 'Medium' },
+              { value: 'high', name: 'High' },
+            ],
+          },
+        }}
+        draftError={false}
+        draftKey="session:s1"
+        draftState={undefined}
+        hasSession
+        onSelectWorkspace={jest.fn()}
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        setSessionEffort={setSessionEffort}
+        setSessionModel={setSessionModel}
+        supportsAttachments={false}
+        workspaceProgress={undefined}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+      />,
+    );
+  });
+
+  // Model pill is rendered and opens RemoteModelPicker to call setSessionModel
+  expect(screen.root.findByType(ComposerModelPillButton).props.label).toBe('Chat');
+  act(() => screen.root.findByType(ComposerModelPillButton).props.onPress());
+  const picker = list();
+  const secondRow = picker.listItems.find(
+    (item) => item.type === 'model' && item.avatar?.model.providerId === 'b',
+  )!;
+  await act(async () => {
+    picker.onPressRow(secondRow.key);
+  });
+  expect(setSessionModel.execute).toHaveBeenCalledWith({ providerId: 'b', modelId: 'chat' });
+
+  // Effort trigger is rendered and slider change invokes setSessionEffort
+  expect(
+    screen.root.findAllByProps({ testID: 'remote-composer-effort-gauge' }).length,
+  ).toBeGreaterThan(0);
+  const effortOverlay = screen.root.findByType('EffortPickerMock' as never);
+  expect(effortOverlay.props.value).toBe('medium');
+  await act(async () => {
+    effortOverlay.props.onChange('high');
+  });
+  expect(setSessionEffort.execute).toHaveBeenCalledWith({
+    controlId: 'thought-level',
+    value: 'high',
+    modelId: 'chat',
+  });
+});
+
+test('RemoteComposer enqueues follow-ups while running when desktop supports followups', async () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  mockText.set('Queued follow-up');
+  const busySend: Props['send'] = {
+    availability: { state: 'disabled', reason: 'busy' },
+    execute: jest.fn(),
+  };
+  const cancelAction: Props['cancel'] = { availability: { state: 'enabled' }, execute: jest.fn() };
+  const enqueue = {
+    availability: { state: 'enabled' as const },
+    execute: jest.fn().mockResolvedValue({ state: 'applied' }),
+  };
+  const noopAction = {
+    availability: { state: 'enabled' as const },
+    execute: jest.fn().mockResolvedValue({ state: 'applied' }),
+  };
+
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        activeExecutionId="exec-42"
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        cancel={cancelAction}
+        draftError={false}
+        draftKey="session:s1"
+        draftState={undefined}
+        followupActions={{
+          enqueue,
+          steer: noopAction,
+          reorder: noopAction,
+          withdraw: noopAction,
+        }}
+        followupsSummary={{
+          revision: '1',
+          count: 0,
+          paused: false,
+          persistence: 'durable',
+          canPause: true,
+          canSteer: true,
+        }}
+        hasSession
+        onSelectWorkspace={jest.fn()}
+        selectedModel={undefined}
+        send={busySend}
+        sessionId="s1"
+        setModel={jest.fn()}
+        supportsAttachments={false}
+        workspaceProgress={undefined}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+      />,
+    );
+  });
+
+  const surfaceProps = screen.root.findByType(ComposerSurface).props;
+  expect(surfaceProps.streaming).toBe(true);
+  expect(surfaceProps.canSend).toBe(true);
+  expect(surfaceProps.allowFollowUp).toBe(true);
+
+  await act(async () => {
+    await surfaceProps.onSend({ text: 'Queued follow-up', attachments: [] });
+  });
+  expect(enqueue.execute).toHaveBeenCalledWith({
+    parts: [{ type: 'text', text: 'Queued follow-up' }],
+    mode: 'queue',
+    expectedExecutionId: 'exec-42',
+  });
+  expect(busySend.execute).not.toHaveBeenCalled();
+});
+
+test('RemoteComposer keeps EffortPicker enabled while coalescing rapid effort updates and forwards draft effort at send time', async () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  mockText.set('Hello');
+  const firstUpdate = Promise.withResolvers<{ state: 'applied'; value: undefined }>();
+  const setSessionEffort: Props['setSessionEffort'] = {
+    availability: { state: 'enabled' },
+    execute: jest
+      .fn()
+      .mockImplementationOnce(() => firstUpdate.promise)
+      .mockResolvedValue({ state: 'applied', value: undefined }),
+  };
+
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        agent={{
+          ref: agent,
+          id: 'a',
+          name: 'Codex',
+          agentType: 'local',
+          configuration: 'available',
+        }}
+        controls={{
+          effort: {
+            controlId: 'thought-level',
+            currentValue: 'low',
+            application: 'session',
+            modelId: 'gpt-5',
+            options: [
+              { value: 'low', name: 'Low' },
+              { value: 'medium', name: 'Medium' },
+              { value: 'high', name: 'High' },
+            ],
+          },
+        }}
+        draftError={false}
+        draftKey="session:s1"
+        draftState={undefined}
+        hasSession
+        onSelectWorkspace={jest.fn()}
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        setSessionEffort={setSessionEffort}
+        supportsAttachments={false}
+        workspaceProgress={undefined}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+      />,
+    );
+  });
+
+  const effortOverlay = screen.root.findByType('EffortPickerMock' as never);
+  act(() => {
+    effortOverlay.props.onChange('medium');
+  });
+  // EffortPicker stays enabled while the first update is in flight, and rapid changes coalesce.
+  expect(screen.root.findByType('EffortPickerMock' as never).props.enabled).toBe(true);
+  expect(screen.root.findByType('EffortPickerMock' as never).props.value).toBe('medium');
+  act(() => {
+    screen.root.findByType('EffortPickerMock' as never).props.onChange('high');
+  });
+  expect(setSessionEffort.execute).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    firstUpdate.resolve({ state: 'applied', value: undefined });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(setSessionEffort.execute).toHaveBeenCalledTimes(2);
+  expect(setSessionEffort.execute).toHaveBeenLastCalledWith({
+    controlId: 'thought-level',
+    value: 'high',
+    modelId: 'gpt-5',
+  });
+
+  // Draft sends forward active draftEffortSelection without rebuilding the draft.
+  const startExecute = jest.fn().mockResolvedValue({ state: 'applied', value: {} });
+  act(() => {
+    screen.update(
+      <RemoteComposer
+        agent={{
+          ref: agent,
+          id: 'a',
+          name: 'Codex',
+          agentType: 'local',
+          configuration: 'available',
+        }}
+        draftEffortSelection={{ controlId: 'thought-level', value: 'high', modelId: 'gpt-5' }}
+        draftEffortValue="high"
+        draftError={false}
+        draftId={'draft-1' as Props['draftId']}
+        draftKey="draft:draft-1"
+        draftState={{
+          sessionModelSelection: true,
+          agentControls: true,
+          inputPolicy: { attachments: false, pluginReferences: false, modelSelection: true },
+          start: { availability: { state: 'enabled' }, execute: startExecute },
+        }}
+        hasSession={false}
+        onSelectWorkspace={jest.fn()}
+        selectedModel={{
+          providerId: 'local-agent:codex',
+          providerName: 'Codex',
+          modelId: 'gpt-5',
+          name: 'GPT-5',
+          effort: {
+            controlId: 'thought-level',
+            options: [
+              { value: 'low', name: 'Low' },
+              { value: 'high', name: 'High' },
+            ],
+          },
+        }}
+        setModel={jest.fn()}
+        supportsAttachments={false}
+        workspaceProgress={undefined}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+      />,
+    );
+  });
+  await act(async () => {
+    await screen.root.findByType(ComposerSurface).props.onSend({ text: 'Hello', attachments: [] });
+  });
+  expect(startExecute).toHaveBeenCalledWith({
+    parts: [{ type: 'text', text: 'Hello' }],
+    remoteEffort: { controlId: 'thought-level', value: 'high', modelId: 'gpt-5' },
+  });
+});
+
+test('UndeliveredMessageRow disables discard for retired sources and catches synchronous discard errors', () => {
+  type Message = NonNullable<ComponentProps<typeof UndeliveredMessageRow>['message']>;
+  const discard = jest
+    .fn()
+    .mockImplementationOnce(() => {
+      throw new ConversationReadError({ code: 'retired', retry: 'none' });
+    })
+    .mockImplementationOnce(() => {
+      throw new Error('unexpected');
+    });
+  const baseMessage: Message = {
+    id: 'm-discard' as Message['id'],
+    input: { parts: [{ type: 'text', text: 'hello' }] },
+    state: 'rejected',
+    resend: { availability: { state: 'enabled' }, execute: jest.fn() },
+    discard,
+  };
+  act(() => {
+    screen = create(<UndeliveredMessageRow message={baseMessage} onEdit={jest.fn()} />);
+  });
+  const inlineDiscard = () =>
+    screen.root
+      .findAllByType(Button)
+      .find((node) => node.props.accessibilityLabel === 'remoteAgent.undelivered.discard')!;
+  const sheetDiscard = () =>
+    screen.root
+      .findAllByType(Button)
+      .find((node) => node.props.children === 'remoteAgent.undelivered.discard')!;
+
+  expect(inlineDiscard().props.disabled).toBe(false);
+  expect(() => {
+    act(() => inlineDiscard().props.onPress());
+  }).not.toThrow();
+  expect(mockToastShow).toHaveBeenLastCalledWith({
+    label: 'remoteAgent.pairAgain',
+    variant: 'danger',
+  });
+
+  // Open details sheet and verify synchronous unexpected errors from sheet Discard are caught too.
+  act(() => {
+    screen.root.findByProps({ testID: 'undelivered-message' }).props.onDetails();
+  });
+  expect(sheetDiscard().props.disabled).toBe(false);
+  expect(() => {
+    act(() => sheetDiscard().props.onPress());
+  }).not.toThrow();
+  expect(screen.root.findAllByType(BottomSheet)).toHaveLength(0);
+  expect(mockToastShow).toHaveBeenLastCalledWith({
+    label: 'remoteAgent.loadFailed',
+    variant: 'danger',
+  });
+
+  // Offline keeps discard enabled; retired/needs-repair/not-authorized disables both discard controls.
+  act(() => {
+    screen.update(
+      <UndeliveredMessageRow
+        message={{
+          ...baseMessage,
+          resend: { availability: { state: 'disabled', reason: 'offline' }, execute: jest.fn() },
+        }}
+        onEdit={jest.fn()}
+      />,
+    );
+  });
+  expect(inlineDiscard().props.disabled).toBe(false);
+
+  for (const reason of ['retired', 'needs-repair', 'not-authorized'] as const) {
+    act(() => {
+      screen.update(
+        <UndeliveredMessageRow
+          message={{
+            ...baseMessage,
+            resend: { availability: { state: 'disabled', reason }, execute: jest.fn() },
+          }}
+          onEdit={jest.fn()}
+        />,
+      );
+    });
+    expect(inlineDiscard().props.disabled).toBe(true);
+    act(() => {
+      screen.root.findByProps({ testID: 'undelivered-message' }).props.onDetails();
+    });
+    expect(sheetDiscard().props.disabled).toBe(true);
+    act(() => screen.root.findByType(BottomSheet).props.onClose());
+  }
 });

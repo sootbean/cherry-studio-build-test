@@ -18,6 +18,7 @@ function renderAppearance({
   isPad = false,
   os,
   reducedMotion = false,
+  systemBarSide,
   width = 390,
 }: {
   glass: boolean;
@@ -25,6 +26,7 @@ function renderAppearance({
   isPad?: boolean;
   os: 'ios' | 'android';
   reducedMotion?: boolean;
+  systemBarSide?: 'left' | 'right' | 'none';
   width?: number;
 }) {
   let result!: StackAppearanceResult;
@@ -46,19 +48,20 @@ function renderAppearance({
     jest.doMock('react-native-safe-area-context', () => ({
       useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
     }));
+    jest.doMock('../system-bar', () => ({ useSystemBarSide: () => systemBarSide }));
     jest.doMock('uniwind', () => ({
       useUniwind: () => ({ theme: 'light' }),
     }));
-    jest.doMock('../../materials/glass-capability', () => ({
+    jest.doMock('@ui/materials/glass-capability', () => ({
       supportsLiquidGlass: () => glass,
     }));
-    jest.doMock('../../motion-preferences', () => ({
+    jest.doMock('@ui/motion-preferences', () => ({
       useLiveReducedMotion: () => reducedMotion,
     }));
-    jest.doMock('../../motion/tokens', () => ({
+    jest.doMock('@ui/motion/tokens', () => ({
       duration: { fast: 200, base: 250 },
     }));
-    jest.doMock('../../utils/use-theme-color', () => ({
+    jest.doMock('@ui/utils/use-theme-color', () => ({
       useThemeColor: () => ['#ffffff', '#111111', '#f5f5f5'],
     }));
 
@@ -351,6 +354,24 @@ describe('useStackAppearance', () => {
         gestureEnabled: true,
         headerShown: false,
       });
+    },
+  );
+
+  it.each([
+    ['left', 'default'],
+    ['right', 'default'],
+    ['none', 'portrait_up'],
+  ] as const)(
+    'applies the compact iOS orientation policy for a %s bar',
+    (systemBarSide, expected) => {
+      const appearance = renderAppearance({
+        glass: true,
+        os: 'ios',
+        width: 466,
+        height: 678,
+        systemBarSide,
+      });
+      expect(appearance.root.orientation).toBe(expected);
     },
   );
 

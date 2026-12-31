@@ -38,12 +38,15 @@ import { decodeManagedUtf8 } from '@/backend/services/file/text';
 import { modelService } from '@/backend/services/providers/modelData';
 import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
+import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
+import { DEV_MOCK_PROVIDER_ID, isDevMockStrictModeEnabled } from '@/shared/utils/devMockProvider';
 import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
 import {
   isSeedream5xTargetModel,
@@ -58,7 +61,6 @@ import {
 } from './generation/downloadGeneratedImage';
 import { listModels as listProviderModels } from './generation/listModels';
 import { resolveAiSdkServing } from './generation/providerConfig';
-import { normalizeAiError } from './normalizeAiError';
 
 // ── Request types ──────────────────────────────────────────────────
 
@@ -137,6 +139,8 @@ function createCaptureContext(input: {
   });
 }
 
+const logger = loggerService.withContext('AiService');
+
 function createProviderCallHandler(
   context: AiUsageCaptureContext,
   recorder: AiServiceDependencies['aiUsageRecord'],
@@ -203,8 +207,11 @@ export class AiService extends BaseService {
 
   // ── Model listing ──
 
-  async listModels(request: ListModelsRequest): Promise<ModelListResult> {
-    const provider = await this.getProviderForListModels(request);
+  async listModels(
+    request: ListModelsRequest,
+    candidate?: { provider: Provider; apiKey: string },
+  ): Promise<ModelListResult> {
+    const provider = candidate?.provider ?? (await this.getProviderForListModels(request));
     const registryModels = this.services.providerRegistry.listProviderRegistryModels({
       presetProviderId: provider.presetProviderId ?? null,
       providerId: provider.id,
@@ -212,18 +219,30 @@ export class AiService extends BaseService {
     if (provider.modelListSource === 'registry') {
       return { models: registryModels, isComplete: true };
     }
+    if (provider.id !== DEV_MOCK_PROVIDER_ID && isDevMockStrictModeEnabled()) {
+      throw new Error(`Offline strict dev-mock mode blocks remote model listing: ${provider.id}`);
+    }
 
     return listProviderModels(
       provider,
       {
         getAuthConfig: async (providerId) =>
           (await this.services.provider.getAuthConfig(providerId)) ?? undefined,
-        getRotatedApiKey: (providerId) => this.resolveModelListApiKey(providerId),
+        getRotatedApiKey: (providerId) =>
+          candidate ? Promise.resolve(candidate.apiKey) : this.resolveModelListApiKey(providerId),
         getModelEndpointTypes: (modelId) =>
           registryModels.find((model) => (model.apiModelId ?? model.modelId) === modelId)
             ?.endpointTypes,
         getVertexAccessToken: (input, signal) =>
           this.services.vertexAuth.getAccessToken({ ...input, providerId: provider.id }, signal),
+        diagnostics: (diagnostic) => {
+          if (candidate) return;
+          logger.warn('Provider model list diagnostic', diagnostic.error as Error, {
+            operation: 'provider.list_models',
+            code: diagnostic.code,
+            providerId: diagnostic.providerId,
+          });
+        },
       },
       request.requestOptions?.signal,
       { throwOnError: request.throwOnError },
@@ -236,6 +255,11 @@ export class AiService extends BaseService {
     const signal = request.requestOptions?.signal;
     signal?.throwIfAborted();
     const { provider, model } = await this.getProviderAndModel(request);
+    if (provider.id !== DEV_MOCK_PROVIDER_ID && isDevMockStrictModeEnabled()) {
+      throw new Error(
+        `Offline strict dev-mock mode blocks real provider image generation: ${model.id}`,
+      );
+    }
     const registryProviderId = provider.presetProviderId ?? provider.id;
     let paramValues: Record<string, unknown> = request.paramValues;
     if (isSeedream5xTargetModel(model.presetModelId ?? parseUniqueModelId(model.id).modelId)) {

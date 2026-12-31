@@ -1,4 +1,7 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { type ComponentPropsWithRef, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import Animated, {
@@ -9,9 +12,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { spring } from '../../motion';
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { cn } from '../../utils';
 import { LockedMark } from '../locked/locked-mark';
 
 export type SelectionIndicatorVariant = 'default' | 'overlay';
@@ -20,7 +20,7 @@ export type SelectionIndicatorControl = 'checkbox' | 'radio';
 
 export type SelectionIndicatorProps = Omit<
   ComponentPropsWithRef<typeof View>,
-  'accessibilityElementsHidden' | 'children' | 'importantForAccessibility'
+  'accessibilityElementsHidden' | 'children' | 'hitSlop' | 'importantForAccessibility' | 'style'
 > & {
   className?: string;
   control?: SelectionIndicatorControl;

@@ -275,6 +275,12 @@ export type RuntimeHistoryTurn = {
 export type RuntimeContextCheckpoint = {
   version: 1;
   anchorTurnId: string;
+  /** Old snapshots stored mode inside the opaque payload. New headers allow branch filtering. */
+  promptMode?: 'managed' | 'raw';
+  /** A whole-turn compaction can be projected onto this boundary after source validation. */
+  summaryBoundaryUserMessageId?: string;
+  /** A bounded prefix instead of a full snapshot. Replay this user input inclusively. */
+  replayFromUserMessageId?: string;
   payload: RuntimeJsonValue;
 };
 
@@ -295,6 +301,8 @@ export type RuntimeContextCompaction = {
  * `signal` field stays visible at the destructuring site.
  */
 export type RuntimeToolCall = {
+  /** Absolute bounds accepted by the user, independent of the model's relative dates. */
+  approvedRange?: { from: string; through: string; time_zone: string };
   input: RuntimeJsonValue;
   signal: AbortSignal;
   toolCallId: string;
@@ -319,10 +327,19 @@ export type RuntimeTool = {
   /** Settings advertised by a tool that must still match when the execution is restored. */
   executionSettingsKey?: string;
   approval: 'auto' | 'ask' | 'deny';
+  /** Live built-in access for this turn only. Absent access keeps the configured approval. */
+  checkTurnAccess?: (
+    input: RuntimeJsonValue,
+    turnId: string,
+  ) => 'granted' | { block: string } | undefined;
+  /** Optional scope for a user's decision to remember a manual approval in this session. */
+  sessionApproval?: (input: RuntimeJsonValue) => string | undefined;
   /** Escalate an auto-approved tool to a user decision for this exact input. */
   requiresApproval?: (input: RuntimeJsonValue) => boolean;
   /** Include backend-bound execution context in the human approval payload. */
   approvalInput?: (input: RuntimeJsonValue) => RuntimeJsonValue;
+  /** Read verified display facts before parking, never as a substitute for conditional writes. */
+  prepareApproval?: (input: RuntimeJsonValue) => Promise<RuntimeJsonValue>;
   /**
    * `read` for application-owned tools known not to change anything outside the
    * conversation, or a remote MCP tool its server annotates as read-only. `write`
@@ -338,6 +355,12 @@ export type RuntimeTool = {
   autoApprovalEligible?: boolean;
   /** Refuse before approval until a trusted instruction section with this key is in context. */
   requiredInstructions?: { key: string; refusal: string };
+  /** A combined call inherits the selected connection’s workflow and failure group. */
+  connectionTarget?: (input: RuntimeJsonValue) => RuntimeTool | undefined;
+  /** Turn-local guidance for command tools. Does not grant access or control discovery. */
+  executionContext?:
+    | { location: 'local'; scope: 'project' | 'shared' | 'isolated'; workingDirectory: string }
+    | { location: 'remote'; scope: 'server' };
   /** Low-frequency tools are found through tool_search instead of sent with every request. */
   deferred?: boolean;
   /** Normalize and validate question arguments before parking; owned by the capability. */
@@ -451,6 +474,7 @@ export function isImmutableRuntimePart(part: RuntimeOutputPart): boolean {
 }
 
 export type RuntimeApproval = {
+  canRemember?: boolean;
   id: string;
   turnId: string;
   toolCallId: string;
@@ -505,6 +529,7 @@ export type RuntimeErrorContext = {
   modelId?: string;
   finishReason?: string;
   responseBody?: string;
+  providerError?: { code?: string; type?: string; param?: string };
 };
 
 export const RUNTIME_EXECUTION_LIMIT_CODE = 'RUNTIME_EXECUTION_LIMIT';

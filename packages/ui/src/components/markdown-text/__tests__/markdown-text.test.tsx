@@ -32,12 +32,12 @@ jest.mock('uniwind', () => ({
   ),
   useResolveClassNames: (name: string) =>
     (
-      ({
+      {
         'rounded-xl': { borderRadius: 12 },
         'rounded-sm': { borderRadius: 4 },
         'font-semibold': { fontWeight: 600 },
         'font-medium': { fontWeight: 500 },
-      }) as Record<string, object>
+      } as Record<string, object>
     )[name],
   useUniwind: () => ({ theme: mockTheme }),
 }));
@@ -80,6 +80,27 @@ describe('MarkdownText', () => {
     expect(markdownStyle.table.borderRadius).toBe(12);
     expect(markdownStyle.table.headerBackgroundColor).toBe('secondary');
     expect(markdownStyle.highlight.backgroundColor).toBe('secondary');
+    act(() => renderer.unmount());
+  });
+
+  test('routes native image presses independently from links', () => {
+    const onImagePress = jest.fn();
+    const onLinkPress = jest.fn();
+    const url = 'data:image/png;base64,AAAA';
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(
+        <MarkdownText
+          fontSizeStep={0}
+          markdown={`![image](${url})`}
+          onImagePress={onImagePress}
+          onLinkPress={onLinkPress}
+        />,
+      );
+    });
+    renderer.root.findByType('EnrichedMarkdownText').props.onImagePress({ url, altText: 'image' });
+    expect(onImagePress).toHaveBeenCalledWith(url);
+    expect(onLinkPress).not.toHaveBeenCalled();
     act(() => renderer.unmount());
   });
 

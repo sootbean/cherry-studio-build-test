@@ -130,11 +130,13 @@ Private disposers stay with bootstrap, and callers release their own observation
 | `account` | Sign-in, session observation and account switching | The account service owns the current identity and credentials |
 | `teamAgent` | Discover enterprise agents and observe team sessions | Team drafts and uncertain submissions stay in memory |
 | `cloud` | Observe Cloud policy, availability and billing | Cloud owns the current policy snapshot and request admission |
+| `notifications` | [NotificationRuntime](../../backend/services/notifications) refreshes mobile announcements and cloud account events. The Data API owns list reads and read receipts. | The app shell releases the connection on language or profile changes. Bootstrap disposes the runtime before host shutdown. |
 | `browser` | Control browser sessions and observe changes | The browser runtime owns native tabs and session cleanup |
 | `ssh` | Connect to remote hosts and manage terminal sessions | The SSH runtime owns active connections and credentials |
 | `uuRemote` | Bind a target, open UU Remote and handle its callback | The workflow resolves the binding for each connection |
 | `miniApps` | Review, install and run mini apps | The mini app host owns each live runtime and its capabilities |
 | `modelSetup` | Apply initial model choices | Model and provider records remain in the data layer |
+| `serviceSetup` | Connect a preset provider, bundled plugin or HTTPS MCP service from a local approval | The host owns pending decisions. Account and MCP services handle credentials. Only public selections and status cross the Agent boundary. |
 | `storage` | Inspect disk usage and request cleanup | The storage workflow applies resource policies and active-use protections |
 | `voice` | Dictate, transcribe audio and read text aloud | Voice sessions own their recording and cancellation |
 | `agent` | `MobileAgentHost` / `DurableAgentHost`: local conversation admission, branches, approvals and execution projection | Host-owned execution; Cherry owns durable transcripts. Route observation release does not cancel turns |
@@ -152,6 +154,7 @@ Private disposers stay with bootstrap, and callers release their own observation
 | `documentExport` | `DocumentExportRuntime`: export sessions and HTML conversion | Caller-owned `DocumentExportSession.dispose()`; host stop drains remaining sessions |
 | `systemEntry` | `createSystemEntryModule`: claims native shares, imports accepted attachments on destination selection, and acknowledges/discards staging | Bootstrap's private `disposeSystemEntry` cancels/drains active imports and releases unaccepted claims; accepted drafts belong to the composer |
 | `mcp` | `McpRuntimeService`: shared connections, OAuth, discovery, resources, prompts and Apps | Host-owned connections/auth attempts; callers close App views and observations without cancelling other Agent work |
+| `runtimePlugins` | Check device support, list pinned releases, preview and install runtime plugins | Explicit catalog and installation writes respect the backup gate. Teardown cancels and drains the active generation. |
 | `plugins` | `createPluginsModule`: credentials, authorization and connection coordination | Per-plugin operation queues; `McpRuntimeService` owns authorization and connection lifetimes |
 | `permissions` | `DevicePermissions`: system permission queries, serialized prompts and settings recovery | Module-level native prompt queue; an open system prompt retains its slot until native completion |
 | `backgroundExecution` | `KeepAliveCoordinator`: background protection status, settings and observation | Host-owned platform sources; backend consumers acquire/release execution leases |

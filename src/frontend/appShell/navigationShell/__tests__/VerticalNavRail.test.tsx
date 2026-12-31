@@ -68,8 +68,17 @@ jest.mock('@cherrystudio/ui/motion', () => ({
   fadeFastEnter: {},
   fadeExit: {},
   rowLayoutTransition: {},
-  duration: { fast: 200 },
+  duration: { fast: 200, washIn: 200, washOut: 200 },
   easing: { settle: 'settle' },
+}));
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
+  duration: { fast: 200, washIn: 200, washOut: 200 },
+  easing: { settle: 'settle' },
+}));
+jest.mock('@test/cherry-ui/motion-presets', () => ({
+  fadeFastEnter: {},
+  fadeExit: {},
+  rowLayoutTransition: {},
 }));
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 
@@ -188,11 +197,11 @@ describe('VerticalNavRail', () => {
 
     const rail = renderer!.root.findByProps({ testID: 'vertical-nav-rail' });
     expect(rail.props.pointerEvents).toBe('box-none');
-    expect(rail.props.style).toEqual({ width: 86 });
+    expect(rail.props.style).toEqual({ end: 0, width: 86 });
 
     const divider = renderer!.root.findByProps({ testID: 'vertical-nav-rail-divider' });
     expect(divider.props.pointerEvents).toBe('none');
-    expect(divider.props.style).toEqual({ width: StyleSheet.hairlineWidth });
+    expect(divider.props.style).toEqual({ start: 0, opacity: 1, width: StyleSheet.hairlineWidth });
 
     const surface = renderer!.root.findByType('Surface' as never);
     expect(surface.props).toMatchObject({ interactive: true, shape: 'pill', tone: 'chrome' });

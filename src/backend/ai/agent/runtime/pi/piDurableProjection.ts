@@ -9,6 +9,7 @@ import { CODEMODE_TOOL_NAME } from '@earendil-works/pi-durable/codemode';
 import { TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import { z } from 'zod';
 
+import { ProviderErrorFactsSchema } from '@/shared/contracts/aiFailure';
 import { McpAppReferenceSchema } from '@/shared/contracts/mcpApp';
 import { McpModelContentSchema, McpResultSourceSchema } from '@/shared/contracts/mcpContent';
 import { deepEqual } from '@/shared/utils/deepEqual';
@@ -181,6 +182,7 @@ const ErrorSchema = z.object({
       modelId: z.string().optional(),
       finishReason: z.string().optional(),
       responseBody: z.string().optional(),
+      providerError: ProviderErrorFactsSchema.optional(),
     })
     .optional(),
 });
@@ -216,10 +218,6 @@ const MetaDetailsSchema = z.object({
   output: OutputSchema,
 });
 
-export function piToolBlueprint(tool: RuntimeTool): z.infer<typeof PiToolBlueprintSchema> {
-  return PiToolBlueprintSchema.parse(tool);
-}
-
 export function piSubmissionMetadata(
   input: RuntimeDurableSubmission,
   tools: readonly RuntimeTool[],
@@ -229,13 +227,26 @@ export function piSubmissionMetadata(
       ...input,
       kind: 'cherry.input',
       version: 1,
-      tools: tools.map(piToolBlueprint),
+      tools,
     }),
   );
 }
 
 export function readPiSubmission(value: JsonObject | undefined): PiStoredSubmission {
   return PiSubmissionSchema.parse(value);
+}
+
+/** Synthetic continuations and in-flight steers are not standalone transcript boundaries. */
+export function replayablePiUserMessageId(value: JsonObject | undefined): string | undefined {
+  const result = PiSubmissionSchema.safeParse(value);
+  if (!result.success) return undefined;
+  const { hasRetainedOutput, metadata, userMessageId } = result.data;
+  if (
+    metadata.steer === true ||
+    (hasRetainedOutput ?? hasLegacyRetainedParts(metadata.retainedParts))
+  )
+    return undefined;
+  return userMessageId;
 }
 
 export function serializePiConfiguration(configuration: PiStoredConfiguration): JsonObject {

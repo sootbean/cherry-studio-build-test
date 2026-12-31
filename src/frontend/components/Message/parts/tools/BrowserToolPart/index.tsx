@@ -1,54 +1,56 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
 
-import { useI18n } from '@/frontend/i18n';
+import { useI18n, type TextKey } from '@/frontend/i18n';
+import { readCherryMeta } from '@/shared/data/types/uiParts';
 
-import { GenericToolPart } from '../GenericToolPart';
-import { getToolName, isRecord, type ToolPartDetailProps } from '../toolPartState';
+import { getBrowserActionTitle } from '../toolActivityTitle';
+import { isRecord, type ToolMessagePart } from '../toolPartState';
 
-/** A transcript receipt never reconnects to a live tab or renders website markup. */
-export function BrowserToolPart(props: ToolPartDetailProps) {
-  const { part } = props;
-  const { t, format } = useI18n();
-  if (part.state !== 'output-available' || !isRecord(part.output) || part.deferredToolResult)
-    return <GenericToolPart {...props} />;
-  const { site, title, tab, tabs, status } = part.output;
-  if (typeof site !== 'string' || !site.startsWith('https://') || status === 'error')
-    return <GenericToolPart {...props} />;
-  const name = getToolName(part);
-  const action = t(
-    name === 'browser_open'
-      ? 'browser.open'
-      : name === 'browser_capture'
-        ? 'browser.capture'
-        : 'browser.use',
-  );
-  const host = site.slice('https://'.length);
-  const position =
-    typeof tab === 'number' && typeof tabs === 'number' && tabs > 1
-      ? ` · ${format.number(tab)}/${format.number(tabs)}`
-      : '';
-  const purpose =
-    isRecord(part.input) && typeof part.input.purpose === 'string' ? part.input.purpose : undefined;
-  const incomplete = status === 'stale' || status === 'busy';
+function outcomeKey(part: ToolMessagePart): TextKey | undefined {
+  if (readCherryMeta(part)?.settledByApp) return 'chat.tool.unfinished';
+  if (part.state === 'output-error') return 'chat.tool.callError';
+  if (part.state === 'output-denied' || part.state === 'approval-responded')
+    return 'chat.tool.runDenied';
+  if (part.state !== 'output-available' || !isRecord(part.output)) return;
+  if (part.output.status === 'error') return 'chat.tool.callError';
+  if (part.output.status === 'stale') return 'browser.result.stale';
+  if (part.output.status === 'unavailable') return 'browser.result.unavailable';
+  switch (part.output.outcome) {
+    case 'returned':
+      return 'browser.result.returned';
+    case 'unchanged':
+      return 'browser.result.unchanged';
+    case 'changed':
+      return 'browser.result.changed';
+    case 'boundary':
+      return 'browser.result.boundary';
+    case 'moved':
+      return 'browser.result.moved';
+    case 'pending':
+      return 'browser.result.pending';
+    case 'timeout':
+      return 'browser.result.timeout';
+    case 'found':
+      return 'browser.result.found';
+    case 'notFound':
+      return 'browser.result.notFound';
+    default:
+      return part.output.status === 'page' || part.output.status === 'captured'
+        ? 'common.done'
+        : undefined;
+  }
+}
+
+/** Only display known action and result codes. Never expand inputs, page data or screenshots. */
+export function BrowserToolPart({ part }: { part: ToolMessagePart }) {
+  const { t } = useI18n();
+  const outcome = outcomeKey(part);
+  const title = getBrowserActionTitle(part, t);
   return (
-    <MessagePart.Tool
-      state="complete"
-      title={`${action} · ${host}`}
-      detailTitle={action}
-      statusText={incomplete ? t('chat.tool.unfinished') : undefined}
-      statusTone={incomplete ? 'warning' : 'default'}
-      testID="browser-tool-part"
-    >
-      <ContentStack gap="compact">
-        <Typography.Body selectable emphasis="medium">
-          {site + position}
-        </Typography.Body>
-        {typeof title === 'string' && title ? (
-          <Typography.Body selectable>{title}</Typography.Body>
-        ) : null}
-        {purpose ? <Typography.Description selectable>{purpose}</Typography.Description> : null}
-      </ContentStack>
-    </MessagePart.Tool>
+    <MessagePart.Status testID="browser-receipt">
+      <Typography.Description>
+        {[title, outcome && t(outcome)].filter(Boolean).join(' · ')}
+      </Typography.Description>
+    </MessagePart.Status>
   );
 }

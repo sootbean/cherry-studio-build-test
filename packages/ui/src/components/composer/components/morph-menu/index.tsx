@@ -1,4 +1,20 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
+import { composerActionSize } from '@ui/components/composer/utils/composer-layout';
+import { MenuInteraction } from '@ui/components/menu/menu-interaction';
+import {
+  menuFadeMotion,
+  menuOpenMotion,
+  menuRestingScale,
+  menuSlideDistance,
+} from '@ui/components/menu/menu-motion';
+import { KeyboardMenuOverlay } from '@ui/components/menu/menu-overlay';
+import { MenuPanel } from '@ui/components/menu/menu-panel';
+import { MenuRow } from '@ui/components/menu/menu-row';
+import { useMenuSurfaceRadius } from '@ui/components/menu/menu-surface';
+import type { MenuAnchor } from '@ui/components/menu/menu.types';
+import { useMenuMotion } from '@ui/components/menu/use-menu-motion';
+import { useMenuState } from '@ui/components/menu/use-menu-state';
+import { SwitchIndicator } from '@ui/components/switch/switch-indicator';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Keyboard,
@@ -20,22 +36,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { MenuInteraction, useMenuInteraction } from '../../../menu/menu-interaction';
-import {
-  menuFadeMotion,
-  menuOpenMotion,
-  menuRestingScale,
-  menuSlideDistance,
-} from '../../../menu/menu-motion';
-import { KeyboardMenuOverlay } from '../../../menu/menu-overlay';
-import { MenuPanel } from '../../../menu/menu-panel';
-import { MenuRow } from '../../../menu/menu-row';
-import { useMenuSurfaceRadius } from '../../../menu/menu-surface';
-import type { MenuAnchor } from '../../../menu/menu.types';
-import { useMenuMotion } from '../../../menu/use-menu-motion';
-import { useMenuState } from '../../../menu/use-menu-state';
-import { SwitchIndicator } from '../../../switch/switch-indicator';
-import { composerActionSize } from '../../utils/composer-layout';
 import type { MorphMenuItemProps, MorphMenuProps, MorphMenuToggleProps } from './morph-menu.types';
 
 // It sits in the composer's toolbar, so it defaults to the same circle as the
@@ -53,17 +53,6 @@ const panelWidthReferenceMax = 440;
 // Only ever on screen for the frame before the first measurement lands.
 const fallbackPanelHeight = 172;
 const anchorSettleFrames = 6;
-
-/**
- * The open menu's own controls, for content rendered inside it. Anything that
- * finishes what the menu was opened for — a picker's confirm button, a second
- * level's cancel — needs to close it, and only something inside the panel can
- * be sure it is talking to the menu it lives in.
- */
-export function useComposerMenu() {
-  const { close } = useMenuInteraction();
-  return { close };
-}
 
 /**
  * `Composer.Menu` — a circular trigger that morphs into a panel: the container

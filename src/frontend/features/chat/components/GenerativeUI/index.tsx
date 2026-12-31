@@ -13,6 +13,7 @@ import {
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 import {
   inputState,
+  isTextDraft,
   cachedCard,
   type CardRevision,
   type FieldValue,
@@ -58,9 +59,9 @@ function validatedProgram(
   return { ...parsed, inputs };
 }
 
-// Merge only finished edits. A complete standalone answer always owns fresh state.
-// Keep a merged revision in memory while the original answer is offscreen.
-function applyEdit(
+// Compatibility for older replies containing only changed assignments.
+// Standalone cards never consult earlier answers or inherit their drafts.
+function applyLegacyEdit(
   source: string,
   scope?: string,
   host?: CardHost,
@@ -88,12 +89,21 @@ function applyEdit(
     const merged = mergeStatements(content, source);
     const next = readProgram(merged);
     if (!next) return { program: null, waitingForBase: false };
+    // A legacy reply can replace a rows declaration while retaining the old
+    // buttons. Only a standalone card can reassign those positions to new records.
+    if (
+      original.tableActionRows.length &&
+      next.tableActionRows.length &&
+      JSON.stringify(next.tableActionRows) !== JSON.stringify(original.tableActionRows)
+    )
+      return { program: null, waitingForBase: false };
     const inherited: Record<string, unknown> = {};
     for (const { key, label, options, inspection } of next.fields) {
       if (changes.some((change) => change.id === key)) continue;
       const prior = original.fields.find((f) => f.key === key);
       if (
         prior?.label === label &&
+        !isTextDraft(prior) &&
         prior.inspection === inspection &&
         JSON.stringify(prior.options) === JSON.stringify(options)
       )
@@ -128,7 +138,10 @@ function nextFrame(
 ): Frame {
   const append = previous?.streaming && source.startsWith(previous.source);
   const standalone = validatedProgram(source, streaming, scope);
-  const edit = !standalone && !streaming ? applyEdit(source, scope, host) : null;
+  const edit =
+    !standalone && !streaming && host?.confirmed !== false
+      ? applyLegacyEdit(source, scope, host)
+      : null;
   const program = standalone ?? edit?.program ?? null;
   return {
     source,
@@ -154,7 +167,11 @@ const Program = memo(function Program({
   onFail: () => void;
 }) {
   const form = useCreateFormValidation();
-  const actions = useCardActions(program.fields, host, !!scope && !streaming);
+  const actions = useCardActions(
+    program.fields,
+    host,
+    !!scope && !streaming && host?.confirmed !== false,
+  );
   const tools = useMemo(
     () =>
       host
@@ -297,8 +314,17 @@ function CardStream({ host, scope, source, isStreaming = false, fallback }: Prop
   );
 }
 
-export function GenerativeUI(props: Props) {
-  return <CardStream key={props.scope} {...props} />;
+export function GenerativeUI({ scope, host, source, isStreaming, fallback }: Props) {
+  return (
+    <CardStream
+      key={scope}
+      scope={scope}
+      host={host}
+      source={source}
+      isStreaming={isStreaming}
+      fallback={fallback}
+    />
+  );
 }
 
 export type { CardHost } from './cardActions';

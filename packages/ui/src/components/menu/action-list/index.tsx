@@ -1,9 +1,8 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import type { ReactNode, RefObject } from 'react';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import type { ReactNode, Ref, RefObject } from 'react';
 import { Pressable, Text, View, type ViewInstance } from 'react-native';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { Typography } from '../../typography';
 
 function ActionListRoot({ children }: { children: ReactNode }) {
   return <View className="gap-5 px-6 pt-1 pb-3">{children}</View>;
@@ -58,7 +57,7 @@ function Row({
   icon: ReactNode;
   label: string;
   onPress?: () => void;
-  ref?: RefObject<ViewInstance | null>;
+  ref?: Ref<ViewInstance>;
   testID?: string;
   value?: string;
 }) {
@@ -77,7 +76,9 @@ function Row({
           {value}
         </Text>
       ) : null}
-      {onPress ? <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" /> : null}
+      {onPress && value ? (
+        <ChevronRightIcon className="size-4 shrink-0 text-foreground-tertiary" />
+      ) : null}
     </>
   );
 

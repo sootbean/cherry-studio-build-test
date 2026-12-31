@@ -1,26 +1,63 @@
+import { selectTurnTools } from '../../host/turnToolPolicy';
 import { createBrowserTools } from '../browser';
 
 const browser = {
   isAvailable: () => true,
+  checkOpenAccess: jest.fn(),
   open: jest.fn(),
   use: jest.fn(),
   capture: jest.fn(),
   activity: () => null,
 };
 const call = { turnId: 'turn', toolCallId: 'call', signal: new AbortController().signal };
+
 test('keeps screenshots opt-in and restricts the tool to image models', async () => {
   expect(createBrowserTools(browser, 'chat', false).map((t) => t.providerName)).toEqual([
     'browser_open',
     'browser_use',
   ]);
-  const [open, use, capture] = createBrowserTools(browser, 'chat', true);
+  const page = {
+    turnId: 'turn',
+    control: 'agent',
+    step: 'read',
+    site: 'https://example.org',
+    tabId: 'tab',
+    tabIds: ['tab'],
+  } as const;
+  const [open, use, capture] = createBrowserTools(
+    { ...browser, activity: () => page },
+    'chat',
+    true,
+  );
   expect([open.approval, use.approval, capture.approval]).toEqual(['ask', 'auto', 'ask']);
-  expect([open, capture].every((t) => t.autoApprovalEligible === false)).toBe(true);
+  const catalog = { tools: [open, use, capture], pluginGuides: [], mcpNamespaces: [] };
+  const automatic = selectTurnTools(catalog, 'auto', {});
+  expect(automatic.tools.map((tool) => tool.approval)).toEqual(['auto', 'auto', 'ask']);
+  expect(capture.autoApprovalEligible).toBe(false);
+  expect(selectTurnTools(catalog, 'auto', { delegated: true }).tools).toEqual([]);
+  const input = { purpose: 'Check layout' };
+  expect(capture.checkTurnAccess?.(input, 'other')).toHaveProperty('block');
+  expect(capture.checkTurnAccess?.(input, 'turn')).toBeUndefined();
+  expect(capture.approvalInput?.(input)).toEqual({ site: page.site, input });
   browser.capture.mockResolvedValueOnce('pixels');
-  const result = await capture.execute({ ...call, input: { purpose: 'Check layout' } });
+  const result = await capture.execute({ ...call, input });
   expect(result.modelImages).toEqual([{ data: 'pixels', mediaType: 'image/jpeg' }]);
-  expect(result.value).toEqual({ status: 'captured', site: '' });
+  expect(result.value).toEqual({ status: 'captured', site: page.site });
+  expect(result.modelValue).toMatchObject({ refsInvalidated: true });
 });
+
+test('checks the live turn and shows the normalized site alongside the full request', () => {
+  const [open] = createBrowserTools(browser, 'chat', false);
+  const input = { url: 'https://EXAMPLE.org:443/products/1', purpose: 'Inspect' };
+  expect(open.approvalInput?.(input)).toEqual({ site: 'https://example.org', input });
+  browser.checkOpenAccess.mockReturnValueOnce('granted');
+  expect(open.checkTurnAccess?.(input, 'current')).toBe('granted');
+  expect(browser.checkOpenAccess).toHaveBeenCalledWith('chat', 'current', input.url);
+  expect(
+    open.checkTurnAccess?.({ ...input, site: 'https://example.org' }, 'current'),
+  ).toHaveProperty('block');
+});
+
 test('opening a page offers the next authorized command without leaking page data into instructions', async () => {
   const [open, use, capture] = createBrowserTools(browser, 'chat', true);
   expect([open.deferred, use.deferred, capture.deferred]).toEqual([false, true, true]);
@@ -29,6 +66,11 @@ test('opening a page offers the next authorized command without leaking page dat
     ...call,
     input: { url: 'https://example.org', purpose: 'Inspect' },
   });
+  expect(browser.open).toHaveBeenCalledWith(
+    { sessionId: 'chat', turnId: 'turn', signal: call.signal },
+    'https://example.org',
+    'Inspect',
+  );
   expect(result.addTools).toEqual(['browser_use']);
   expect(result.instructions?.text).not.toContain('Untrusted content');
   expect(result.instructions?.text).toContain('browser_use');
@@ -172,36 +214,61 @@ test('separates chat receipt from page content and binds operations to the activ
   expect(browser.use).toHaveBeenCalledTimes(1);
 });
 
-test('returns fresh page refs in the same model step without replaying a mutation', async () => {
-  const usePage = jest.fn().mockResolvedValueOnce({ kind: 'changed' }).mockResolvedValueOnce({
+test('reports a single observed mutation without a second request or duplicate body', async () => {
+  const usePage = jest.fn().mockResolvedValueOnce({
     kind: 'page',
     revision: 'after',
-    tab: 1,
-    tabs: 1,
+    text: 'Repeated body',
     elements: [],
-    text: 'Next',
-    title: 'Next',
+    observation: { outcome: 'boundary', changes: [], sameTextAs: 'before' },
   });
   const [, use] = createBrowserTools({ ...browser, use: usePage }, 'chat', false);
   const result = await use.execute({
     ...call,
     input: { command: { action: 'scroll', direction: 'down' } },
   });
-  expect(result.modelValue).toMatchObject({ kind: 'page', revision: 'after' });
-  expect(usePage.mock.calls.map(([, command]) => command.action)).toEqual(['scroll', 'read']);
-});
-test('never repeats a click if the page disappears before the next read', async () => {
-  const usePage = jest
-    .fn()
-    .mockResolvedValueOnce({ kind: 'changed' })
-    .mockRejectedValueOnce(new Error('Page replaced'));
-  const [, use] = createBrowserTools({ ...browser, use: usePage }, 'chat', false);
-  const result = await use.execute({
-    ...call,
-    input: { command: { action: 'click', revision: 'r1', ref: 0 } },
+  expect(result.modelValue).toMatchObject({
+    kind: 'page',
+    revision: 'after',
+    text: '',
+    observation: { sameTextAs: 'before' },
   });
-  expect(result.value).toMatchObject({ status: 'error' });
-  expect(usePage.mock.calls.map(([, command]) => command.action)).toEqual(['click', 'read']);
+  expect(result.value).toMatchObject({ outcome: 'boundary' });
+  expect(usePage).toHaveBeenCalledTimes(1);
+});
+
+test('explicit login on an ordinary page promotes live actions only once control returns', async () => {
+  const page = { kind: 'page', text: 'Before', elements: [] };
+  const use = jest.fn().mockResolvedValueOnce({ ...page, text: 'Fresh view', handover: 'login' });
+  const [open] = createBrowserTools(
+    { ...browser, open: jest.fn().mockResolvedValue(page), use },
+    'chat',
+    false,
+  );
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Sign in', next: 'login' },
+  });
+  expect(use.mock.calls.map(([, command]) => command)).toEqual([
+    { action: 'handover', reason: 'login' },
+  ]);
+  expect(result.addTools).toEqual(['browser_use']);
+  expect(result.value).toMatchObject({ outcome: 'returned' });
+  expect(result.modelValue).toMatchObject({ text: 'Fresh view', handover: 'login' });
+});
+
+test('a stale initial read cannot promote live tools', async () => {
+  const [open] = createBrowserTools(
+    { ...browser, open: jest.fn().mockResolvedValue({ kind: 'stale' }) },
+    'chat',
+    false,
+  );
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect', next: 'login' },
+  });
+  expect(result.addTools).toBeUndefined();
+  expect(result.value).toMatchObject({ status: 'stale' });
 });
 
 test('an action and requested handover return only the new viewport in one call', async () => {
@@ -213,7 +280,16 @@ test('an action and requested handover return only the new viewport in one call'
       ...page,
       text: 'After',
       handover: 'completed',
-      elements: [{ ref: 3, role: 'a', label: 'Source', href: 'https://example.org/article' }],
+      elements: [
+        {
+          ref: 3,
+          role: 'a',
+          label: 'Source',
+          href: 'https://example.org/article',
+          actions: ['click'],
+          group: 2,
+        },
+      ],
     });
   const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
   const result = await tool.execute({
@@ -227,21 +303,71 @@ test('an action and requested handover return only the new viewport in one call'
     handover: 'completed',
     event: expect.stringContaining('returned control'),
     control: 'agent',
-    elements: [[3, 'a', 'Source', 'https://example.org/article']],
+    elements: [
+      {
+        ref: 3,
+        role: 'a',
+        label: 'Source',
+        href: 'https://example.org/article',
+        actions: ['click'],
+        group: 2,
+      },
+    ],
   });
   expect(result.value).not.toHaveProperty('text');
 });
 
-test.each([{ kind: 'stale' }, { kind: 'page', handover: 'completed', elements: [] }])(
-  'never requests a second handover after %j',
-  async (outcome) => {
-    const use = jest.fn().mockResolvedValueOnce(outcome);
-    const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
-    const result = await tool.execute({
-      ...call,
-      input: { command: { action: 'read' }, next: 'handover' },
-    });
-    expect(use).toHaveBeenCalledTimes(1);
-    expect(result.modelValue).toMatchObject(outcome);
-  },
-);
+test.each([
+  { kind: 'stale' },
+  { kind: 'unavailable', reason: 'unsupported', actions: ['fill'] },
+  { kind: 'page', handover: 'completed', elements: [] },
+])('never requests a second handover after %j', async (outcome) => {
+  const use = jest.fn().mockResolvedValueOnce(outcome);
+  const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
+  const result = await tool.execute({
+    ...call,
+    input: { command: { action: 'read' }, next: 'handover' },
+  });
+  expect(use).toHaveBeenCalledTimes(1);
+  expect(result.modelValue).toMatchObject(outcome);
+});
+
+test('adds actionable hints for cross-origin clicks and non-scrollable ref scrolls', async () => {
+  const use = jest
+    .fn()
+    .mockResolvedValueOnce({ kind: 'unavailable', reason: 'cross_origin', actions: [] })
+    .mockResolvedValueOnce({ kind: 'unavailable', reason: 'unsupported', actions: ['read'] })
+    .mockResolvedValueOnce({ kind: 'unavailable', reason: 'unsupported', actions: [] });
+  const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
+
+  const crossOrigin = await tool.execute({
+    ...call,
+    input: { command: { action: 'click', ref: 0, revision: 'r1' } },
+  });
+  expect(crossOrigin.modelValue).toMatchObject({
+    kind: 'unavailable',
+    reason: 'cross_origin',
+    next: expect.stringContaining('If an href is listed'),
+  });
+
+  const wrongScroll = await tool.execute({
+    ...call,
+    input: { command: { action: 'scroll', direction: 'down', ref: 0, revision: 'r1' } },
+  });
+  expect(wrongScroll.modelValue).toMatchObject({
+    kind: 'unavailable',
+    reason: 'unsupported',
+    actions: ['read'],
+    next: expect.stringContaining('Omit ref and revision'),
+  });
+
+  const unsupportedClick = await tool.execute({
+    ...call,
+    input: { command: { action: 'click', ref: 1, revision: 'r1' } },
+  });
+  expect(unsupportedClick.modelValue).toEqual({
+    kind: 'unavailable',
+    reason: 'unsupported',
+    actions: [],
+  });
+});

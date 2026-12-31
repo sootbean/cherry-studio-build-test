@@ -15,6 +15,7 @@ it already exists. For a user action that crosses layers, start with
 | --- | --- |
 | Pure within-array reordering | `reorderLocally` in `src/shared/utils/reorder.ts`; the frontend `data/utils/reorder.ts` entry re-exports it alongside query-cache ordering helpers |
 | Parse JSON with an explicit success or error result | `safeParseJson` in `src/shared/utils/safeParseJson.ts`; callers own schema validation and domain errors |
+| Dual-slot atomic JSON disk snapshots | `readDualSlotSnapshot` and `writeDualSlotSnapshot` in `src/backend/utils/dualSlotSnapshot.ts`, shared by Agent template and Skill marketplace catalog snapshots |
 | Installed-package updates | `appUpdate` in `src/backend/services/appUpdate`; app-shell `appUpdate` owns the update dialog, cold-start offer and entry state |
 | Numeric release version parsing and comparison | `src/shared/utils/releaseVersion.ts` (`parseReleaseVersion`, `compareReleaseVersions`, `tryParseReleaseVersion`), re-exported by `src/backend/services/appUpdate/releaseVersion.ts` |
 | Egress region for provider discovery, recommendations and distribution | `RegionService` in `src/backend/services/region`; Config Service `POST /v1/resolve` lookup independent of data-collection consent, session-pinned once detected (with backoff retries after cold-start failures), and explicit unknown-region result |
@@ -41,7 +42,7 @@ it already exists. For a user action that crosses layers, start with
 | Non-cryptographic identifiers, journal versions and cache keys | [`fnv1a32` and `fnv1a32HexOfJson`](../../src/shared/utils/fnv1a.ts) preserve existing UTF-16 and JSON fingerprints, including [watermark settings for file exports](../../src/frontend/appShell/fileExport/shareFile.ts) |
 | SHA-256 of bytes or text | `sha256Hex`, `sha256HexOfText` in `src/shared/utils/sha256.ts`; `sha256HexChunks` incrementally hashes package bytes while yielding to the runtime |
 | Model and request failure reasons | `classifyAiFailureReason` in `src/shared/utils/aiFailure.ts` |
-| Provider failure facts | `normalizeAiError` in `src/backend/ai/normalizeAiError.ts`; `piModelError.ts` adapts Pi terminal messages for turn projection and diagnostics |
+| Provider failure facts | `normalizeAiError` in `src/backend/utils/normalizeAiError.ts`; `piModelError.ts` adapts Pi terminal messages for turn projection and diagnostics |
 | One-shot text generation and language usage outside a conversation | `createWorkflowLanguage` in `src/backend/ai/createWorkflowLanguage.ts` binds the runtime lazily. Use its text generator for workflow calls and its usage callbacks for model checks and diagnostics. |
 | AI invocation usage attribution and credential snapshot | `AiUsageCaptureContext` in the shared AI usage-record types |
 | Provider diagnostic metadata for traces and feedback | `src/shared/utils/providerDiagnostics.ts` projects bounded protocol fields, message roles and Cherry Cloud request IDs |
@@ -113,10 +114,16 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Screen-level inline search and shared sheet/embedded search rows | `InlineSearch` (prefers native iOS `Stack.SearchBar` on narrow native screens, falling back on wide windows, inline panes, embedded mode, and Android) and `SearchRow` (`@/frontend/components/InlineSearch/SearchRow` over CherryUI `Picker.Search` + `SearchField`) in `src/frontend/components/InlineSearch` |
 | Choosing a model or displaying the current selection | From [ModelPicker](../../src/frontend/components/ModelPicker/README.md), pass the same `purpose` to `ModelPickerDrawer`, `useSelectedModelItem` for one row and `useModelPickerData` for a catalog. Use `getChatModelPurpose(mode)` for chat and `purpose="miniApp"` for MiniApp slots. The `chat` variant controls presentation. |
 | Work progress and resource limits | CherryUI `ProgressBar`, `ProgressTrack`, `CapacityMeter`, and `StorageBreakdownBar`. Supply confirmed progress, severity, or categorized sizes and localized labels. |
+| Generative UI | CherryUI `CardContent` composes inline layouts, inputs, actions, charts and cited media. Bind the validated model data, localized labels and callbacks in the renderer. |
+| Short lists within a message or page | CherryUI `ContentList` owns numbering, bullets and optional expansion. Use `ContentList.Item` for a title, supporting text, leading visual, value and trailing actions. |
+| Standalone result with an optional change | CherryUI `Analytics.Metric`. The caller formats the amount and change and chooses the status according to their meaning. |
+| Category comparisons and rankings | CherryUI `BarChart` owns shared scales, grouping, stacks and legends. Pass ranked rows in display order to `RankingBarChart`. |
+| Rich comparisons | CherryUI `Analytics.Table` owns responsive layout, local sorting and filtering. Pass raw sort values, formatted text, optional badge tones and the action belonging to each row. |
 | Activity and recovery | CherryUI `ActivityDot`, `PlaybackWaveform`, `NoticeLine` and `RecoveryNotice`. Keep retry commands and data sources in the feature. |
 | Cherry empty-state artwork | CherryUI `EmptyIllustration` (`@cherrystudio/ui/components`). The caller confirms the empty state and passes the artwork to CherryUI `ContentState.Empty`. |
 | Provider selection | `ProviderPickerDrawer` in `src/frontend/components/ProviderPicker`; caller-owned candidates/search, matching model-picker sheet and row visuals |
 | Single-choice icon grid sheet | CherryUI `IconPickerBottomSheet` (`@cherrystudio/ui/components`); caller supplies icon items/sections and icon renderers, while the sheet owns responsive grid columns, search, and dismissal |
+| Embedded emoji selection | [EmojiPicker](../../src/frontend/components/EmojiPicker/README.md) supplies offline search and recent selections to CherryUI `EmojiGrid`. The host controls the value, dismissal and persistence. |
 | Sharing files, saving images or preparing a file to open | [useFileActions](../../src/frontend/appShell/sharing/useFileActions.ts) from `@/frontend/appShell/sharing` exposes `share`, `saveToPhotos` and `exportFile`. Sharing owns the ordered selection and export lifetime. Library callers pass `allowConversion: false` to preserve the original bytes. |
 | Clipboard reads and writes | [useClipboard](../../src/frontend/hooks/useClipboard.ts) returns the write action. Pass success or failure labels when the action should show feedback. Import `readClipboard` from the same file for reads. |
 | Confirming removal of a provider, model or library entry | [useConfirmRemoval](../../src/frontend/hooks/useConfirmRemoval.ts) exposes `confirmRemoval` and prevents overlapping writes. The feature checks protection rules and handles errors and rollback inside `onConfirm`. |
@@ -125,7 +132,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Reacting to app foreground and background events outside a page | [observeAppLifecycle](../../src/frontend/utils/appLifecycle.ts) returns a subscription with `remove`. The same module exposes `getAppState()` for a snapshot and `waitForAppActive(signal)` for a cancellable wait. |
 | Local whole-conversation Markdown data export | `useExportConversation` in `appShell/sharing`, over `ConversationCatalog.readTranscript`; `frontend/utils/chatExportCitations` adapts saved parts to shared citation semantics in `frontend/utils/messageCitations` |
 | Readable assistant answer body and confirmed citations | `selectAssistantBodyTextParts` from `Message/body` uses the renderer's generated-image de-duplication and body partition. `stripMessageCitations` in `frontend/utils/messageCitations` removes confirmed marks from the speech projection using the whole message's sources. |
-| Small ordered preview stacks | CherryUI `CardStack`; caller-owned content, index and translated controls |
+| Small ordered preview stacks | Package-internal CherryUI `CardStack` (composed inside CherryUI sheets/viewers; not exported to `src/`) |
 | Bounded local text reading | `readFileText` in `src/frontend/utils/readFileText.ts`, shared by file viewing and authored HTML conversion |
 | Product UI components | CherryUI in `packages/ui`; see [UI Components](./ui-components.md) |
 | Public CherryUI exports, import paths, and guardrails | [UI Capabilities](./ui-capabilities.md) |
@@ -133,17 +140,16 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Sidebar drawer actions | `Drawer.Button` from `@cherrystudio/ui/components` coordinates taps with drawer drags and owns pressed and disabled feedback. |
 | Virtualized lists and grids | Choose the owning CherryUI family, such as `DirectoryList`, `FileCollection`, `TranscriptList` or `Gallery`. Their package implementations select the native list or grid. |
 | Display images and their types | `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. See [import guards](./ui-capabilities.md#enforcement) for decoding and canvas use. |
-| Surfaces, glass, blur, and gradients | `@cherrystudio/ui/materials` owns `Surface`, `ProgressiveBlur` (`Scope`, `Target`, `EdgeContainer`, `useProgressiveBlurRescan` backed by `modules/liquid-material` — official iOS 26 `UIScrollEdgeEffect` / `UIScrollEdgeElementContainerInteraction` + Android GPU `RenderNode`/AGSL), `ScrollShadow`, `BlurBackdrop` with `BlurTargetView`, and `EdgeScrim` |
-| Page gutters, card padding, and numeric list insets | `PageContainer`, `CardContainer`, and `layoutSpacing` from `@cherrystudio/ui/layout`. The container owns external spacing. |
-| Content width limits | Use `PageContainer` with a named `maxWidth`, or `ReadingFrame` for a constrained route. CherryUI owns `layoutWidths` and `CONTENT_WIDTH_CLASSES`. |
+| Surfaces, glass, blur, and gradients | `@cherrystudio/ui/materials` owns public `Surface`, `ProgressiveBlur` (`Scope`, `Target`, `EdgeContainer`, `useProgressiveBlurRescan` backed by `modules/liquid-material` — official iOS 26 `UIScrollEdgeEffect` / `UIScrollEdgeElementContainerInteraction` + Android GPU `RenderNode`/AGSL), `ScrollShadow`, `EdgeGuard`, `TranscriptEdges`, and `supportsLiquidGlass`; lower-level `BlurBackdrop`/`BlurTargetView` and `EdgeScrim` stay package-internal inside `packages/ui` |
+| Page gutters and card padding | `PageContainer` and `CardContainer` from `@cherrystudio/ui/layout`. The container owns external spacing. |
+| Content width limits | Use `PageContainer` with a named `maxWidth`, or `ReadingFrame` for a constrained route. CherryUI owns `layoutWidths` and `CONTENT_WIDTH_CLASSES` internally. |
 | Scrolling forms with keyboard avoidance and optional fixed actions | `FormPage` in `src/frontend/appShell/layout` supplies the header height to CherryUI `KeyboardForm`. Use `ScrollPage` for an ordinary scrolling page or `PageAction` for a standalone fixed action. |
 | Layout of related content | `ContentStack` and `Inline` from `@cherrystudio/ui/layout`. Choose a named gap or use a pattern that owns its internal spacing. |
 | Body text, descriptions, captions, and section titles | `Typography` from `@cherrystudio/ui/components` |
-| Sheet width and top corners | `SHEET_GEOMETRY` and `SHEET_SURFACE_STYLE` from `@cherrystudio/ui/layout` |
-| Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. Use `KeyboardSpacer` from the same entry point for in-flow clearance. The container supplies its existing bottom inset. |
+| Sheet width, top corners, and keyboard clearance | Owned internally by CherryUI sheets and layout containers (`KeyboardForm`, `ScrollPage`, `SheetLayer`). |
+| Compact conversation dock | CherryUI `NavigationDock.ReadingProvider` coordinates collapse and expansion. The field, reading button and task avatars share `dockMetrics.DOCK_HORIZONTAL_INSET` in [dock metrics](../../packages/ui/src/layout/dock-metrics.ts). |
 | Size, spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) explains size and corner exceptions. [Oxlint](../../scripts/oxlint/cherryUiConfig.mts) defines the scope of each rule. |
-| Shared motion tokens and presets | `@cherrystudio/ui/motion` exports `fadeEnter`, `fadeFastEnter`, `fadeExit`, and `rowLayoutTransition` individually. See [Motion](./ui-capabilities.md#motion) for timing and spring tokens. |
-| Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |
+| Shared motion primitives | `@cherrystudio/ui/motion` exports `MorphSlot`, `useSelectionProgress`, and `useThemeTransition`. Timing/spring tokens, entering/exiting presets, and `Presence` are owned internally by CherryUI components; see [Motion](./ui-capabilities.md#motion). |
 | Live motion preferences | `useLiveReducedMotion` and `useAmbientMotion` from `@cherrystudio/ui/motion-preferences` track system changes. Product imports of Reanimated's `useReducedMotion` are blocked. |
 | Image zoom and translation bounds | CherryUI `ZoomableImage` and `AnnotatedImage` own clipping, gesture priority, resets and image-space hit testing. Features supply host insets and handle edits. |
 | Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview` supplies localized question and skill labels to CherryUI `TextChange` |
@@ -192,6 +198,10 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Optional conversation workspace association, including unsent drafts | `useFileWorkspace` in `src/frontend/hooks/file`; chat owns `FileWorkspaceSheet`, reusing `FileWorkspaceFolderSheet` and `FileEntryPreview` |
 | Logical folder, file lineage, and workspace metadata | `FileLibraryService` and `fileLibraryRows` in `src/backend/data/services` |
 | Editing an Agent from management or the chat header | `AgentEditor` in `src/frontend/components/AgentEditor`; one auto-saving form with page and sheet presentations |
+| Read-only Agent capability sections (skills, MCP servers, knowledge bases) | `AgentCapabilitySections` in `src/frontend/appShell/conversation/AgentCapabilitySections`, shared by `RemoteAgentDetailSheet` and `TeamAgentDetailSheet` |
+| Remote desktop Agent details and control editing sheet | `RemoteAgentDetailSheet` in `src/frontend/appShell/conversation/remote/RemoteAgentDetailSheet`, shared by the remote chat header and Agents screen |
+| External (remote desktop / Team) Agent directory list | `ExternalAgentDirectoryList` in `src/frontend/features/agents/ExternalAgentDirectoryList`, shared by `RemoteAgentListSection` and `TeamAgentListSection` |
+| Queued follow-up message preview sheet | `QueuedInputPreviewSheet` and `QueuedInputPreviewSheetFrame` in `src/frontend/features/chat/components/ChatInput/components/QueuedInputPreviewSheet`, shared by local and remote chat input queues |
 | Choosing a new or existing conversation for an incoming share | `ConversationDestinationList` from `src/frontend/appShell/sidebar`, reusing the sidebar Agent groups; `systemEntry` owns the share handoff |
 | Choosing the Agent that receives a file or reference handed over from outside chat | `AgentMenu` in `src/frontend/components/AgentMenu`, rendered by CherryUI `ActionMenu` |
 | Agent choice sheets for local chat, desktop chat and SSH handoff | `AgentPickerSheet` in `src/frontend/components/AgentPicker`; callers own source catalogs, candidate filtering and navigation |

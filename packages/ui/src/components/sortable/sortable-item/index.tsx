@@ -1,4 +1,13 @@
 import {
+  ContextMenuExclusionContext,
+  useContextMenuTouch,
+} from '@ui/components/menu/context-menu/context-menu-exclusion';
+import type { MenuItem } from '@ui/components/menu/menu.types';
+import { useScrollInteraction } from '@ui/components/scroll-interaction/scroll-interaction-context';
+import type { SectionItemComponent, SectionItemPressProps } from '@ui/components/section';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, spring } from '@ui/motion/tokens';
+import {
   cloneElement,
   isValidElement,
   type ReactElement,
@@ -16,15 +25,6 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 
-import { duration, easing, spring } from '../../../motion';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import {
-  ContextMenuExclusionContext,
-  useContextMenuTouch,
-} from '../../menu/context-menu/context-menu-exclusion';
-import type { MenuItem } from '../../menu/menu.types';
-import { useScrollInteraction } from '../../scroll-interaction/scroll-interaction-context';
-import type { SectionItemComponent, SectionItemPressProps } from '../../section';
 import { useSortableContext, useSortableGroupContext } from '../sortable-context';
 import {
   computeSiblingShift,
@@ -131,8 +131,11 @@ function SortableItemBase({
         .shouldCancelWhenOutside(false)
         .enabled(isGestureEnabled)
         .runOnJS(true)
-        .onTouchesDown((_event, manager) => {
-          if (scrollInteraction?.isActive() || touchInteraction.isRecognitionBlocked()) {
+        .onTouchesDown((event, manager) => {
+          if (
+            scrollInteraction?.shouldBlockTouchDown(event.numberOfTouches) ||
+            touchInteraction.isRecognitionBlocked()
+          ) {
             manager.fail();
           }
         })
